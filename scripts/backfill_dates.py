@@ -26,7 +26,7 @@ HEAD = ("/* 可选：取消下行注释并填入已部署站点的接口地址�
 
 
 def write_js(data):
-    (ROOT / 'data.js').write_text(
+    (ROOT / 'public' / 'data.js').write_text(
         HEAD + 'window.__SNAPSHOT__=' + json.dumps(
             {'items': data['items'], 'sources': data['sources'], 'time': data['time'],
              'meta': data.get('meta', collector.SOURCE_META), 'cats': data.get('cats', collector.CATS)},

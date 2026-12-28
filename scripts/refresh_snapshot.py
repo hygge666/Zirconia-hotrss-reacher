@@ -18,7 +18,7 @@ data = collector.read()
 head = ("/* 可选：取消下行注释并填入已部署站点的接口地址，即可让本地 HTML 也每 5 分钟联网刷新\n"
         "   window.__LIVE_API__='https://your-project.vercel.app/api/feed';\n"
         "*/\n")
-(ROOT / 'data.js').write_text(
+(ROOT / 'public' / 'data.js').write_text(
     head + 'window.__SNAPSHOT__=' + json.dumps(
         {'items': data['items'], 'sources': data['sources'], 'time': data['time'],
          'meta': data.get('meta', {}), 'cats': data.get('cats', {})},

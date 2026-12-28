@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """瓷研社 · 数据采集核心
 
-供 Vercel Python Functions（api/feed.py、api/cron.py）与本地脚本共同导入。
+供 Vercel Python 入口（app.py，Flask 路由 /api/feed、/api/cron、/api/update）与本地脚本共同导入。
 数据源以「每 5 分钟检查」与「每日检查」两档运行；结果优先持久化到
 Upstash Redis REST（跨实例共享），本地运行时回写 data/snapshot.json。
 

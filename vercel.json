@@ -1,9 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/*.py": {
+    "app.py": {
       "maxDuration": 60,
-      "includeFiles": "{collector.py,data/snapshot.json}"
+      "excludeFiles": "{public/**,README.md,scripts/**,.github/**,vercel.pro.json}"
     }
   },
   "headers": [
