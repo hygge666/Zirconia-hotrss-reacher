@@ -10,7 +10,7 @@
 
 ### 1. 双击 `index.html`（零部署）
 
-直接用浏览器打开根目录的 `index.html`：内置 **627 条**真实采集快照（材料产品 / 学术论文 / 专利技术 / 行业资讯 / 企业动态 / 政策监管 / 展会数据）、中文编译标题、36 张主题配图、**191 个产业链站点**与 **30 款主流氧化锆竞品数据**，全部可浏览、搜索、收藏与筛选。此模式下为「本地快照」状态条，联网接口不可达时自动保持离线可用。
+直接用浏览器打开 `public/index.html`：内置 **627 条**真实采集快照（材料产品 / 学术论文 / 专利技术 / 行业资讯 / 企业动态 / 政策监管 / 展会数据）、中文编译标题、36 张主题配图、**191 个产业链站点**与 **30 款主流氧化锆竞品数据**，全部可浏览、搜索、收藏与筛选。此模式下为「本地快照」状态条，联网接口不可达时自动保持离线可用。
 
 支持 URL 锚点直达：`#sites`（产业链站点）、`#compare`（竞品分析）、`#cmp/decision` / `#cmp/brands` / `#cmp/insights`（竞品分页）、`#cmp=xtcera-3dml,aidite-3dpro,ivoclar-prime`（直达指定产品横向对比）、`#sources`（数据来源弹窗）、`#cat5`（企业动态，1~7 对应各分类）。
 
@@ -22,7 +22,9 @@ npm i -g vercel && vercel --prod
 # 方式 B：把本目录推送到 Git 仓库，在 Vercel 控制台 Import Project（Framework 选 Other）
 ```
 
-根目录静态文件自动作为站点发布，`api/feed.py`、`api/update.py`、`api/cron.py` 自动成为 Serverless Functions，依赖由 `requirements.txt` 安装，无需任何构建命令。部署后访问 `/api/feed` 可查看聚合 JSON，访问 `/api/update` 可触发一次增量采集（返回新增条数），访问 `/api/cron` 可由定时任务触发采集。
+> **Vercel 新版 Python 运行时**（2025 起）按 WSGI/ASGI 单个入口识别 Python 项目，旧式 `api/xxx.py` + `class handler(BaseHTTPRequestHandler)` 会被拒绝并报 `PYTHON_ENTRYPOINT_NOT_FOUND`。因此本项目采用官方推荐结构：后端为单个 Flask 应用 **`app.py`（导出 `app`）**，前端静态文件全部位于 **`public/`**，由 Vercel 的 Flask 框架预设自动托管。
+
+`public/` 下静态文件自动作为站点发布（`/index.html`、`/assets/*`、`/data.js`）；`app.py` 中的路由成为同一个 Serverless Function：`/api/feed`（聚合 JSON，超过 285 秒惰性刷新）、`/api/update`（立即刷新，返回新增条数）、`/api/cron`（定时采集，CRON_SECRET 鉴权）、`/api/health`（健康检查）。依赖由 `requirements.txt` 安装（requests、beautifulsoup4、flask），无需任何构建命令。
 
 **建议配置的环境变量**（Vercel → Project Settings → Environment Variables）：
 
@@ -43,8 +45,8 @@ Vercel 函数时长上限：Hobby 默认 300 秒，`vercel.json` 配置的 `maxD
 ### 3. 本地起服务
 
 ```bash
-python -m http.server 8765          # 浏览 http://127.0.0.1:8765
-python scripts/refresh_snapshot.py  # 可选：抓取最新数据并重建 data.js / snapshot.json
+cd public && python -m http.server 8765   # 浏览 http://127.0.0.1:8765（前端静态目录在 public/）
+python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建 public/data.js / data/snapshot.json
 ```
 
 ## 每 5 分钟更新 + 信息更新功能
@@ -186,20 +188,18 @@ python scripts/refresh_snapshot.py  # 可选：抓取最新数据并重建 data.
 ## 目录结构
 
 ```
-index.html          # 双击即可查看的首页（分类速览 / 动态封面 / 产业链站点 / 竞品分析视图）
-app.css / app.js    # 样式与逻辑（8 类资讯 + 2 个功能导航、热度动态封面、产业链图谱、竞品深度分析、5 分钟倒计时、来源分组）
-data.js             # 内置快照（window.__SNAPSHOT__，含 sources / meta / cats）
-zh.js / sites.js    # 中文编译标题 / 191 个产业链站点库（含 33 个学术期刊与数据库）
-products.js         # 14 个品牌 / 30 款氧化锆竞品参数、短标签、品牌档案、8 类临床场景、7 篇技术洞察、术语表
-assets/             # 36 张主题配图（webp）
-data/snapshot.json  # Python 侧基线快照
+public/index.html   # 双击即可查看的首页（分类速览 / 动态封面 / 产业链站点 / 竞品分析视图）
+public/app.css / public/app.js  # 样式与逻辑（8 类资讯 + 2 个功能导航、热度动态封面、产业链图谱、竞品深度分析、5 分钟倒计时、来源分组）
+public/data.js      # 内置快照（window.__SNAPSHOT__，含 sources / meta / cats）
+public/zh.js / public/sites.js  # 中文编译标题 / 191 个产业链站点库（含 33 个学术期刊与数据库）
+public/products.js  # 14 个品牌 / 30 款氧化锆竞品参数、短标签、品牌档案、8 类临床场景、7 篇技术洞察、术语表
+public/assets/      # 36 张主题配图（webp）
+data/snapshot.json  # Python 侧基线快照（随函数打包）
 collector.py        # 采集核心：28 源聚合、7 类自动分类、Redis 持久化
-api/feed.py         # GET /api/feed  聚合数据 + 惰性刷新
-api/update.py       # GET /api/update  前端「立即刷新」触发采集，返回新增条数
-api/cron.py         # GET /api/cron  定时触发（CRON_SECRET 鉴权）
-vercel.json         # 默认部署配置（Hobby 可用）
+app.py              # Vercel Flask 单入口：/api/feed、/api/update、/api/cron、/api/health
+vercel.json         # 部署配置（app.py 入口、maxDuration 60、excludeFiles）
 vercel.pro.json     # Pro 计划：追加每 5 分钟 Cron
-requirements.txt    # Python 依赖
+requirements.txt    # Python 依赖（requests / beautifulsoup4 / flask）
 .github/workflows/refresh.yml  # Hobby 的 5 分钟替代方案
 scripts/refresh_snapshot.py   # 本地重建静态快照
 scripts/backfill_dates.py     # 回填来源日期（补抓住日期的详情页发布日期）
