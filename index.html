@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="瓷研社：义齿氧化锆、全瓷修复与口腔产业链的论文、专利、材料产品、企业动态、政策监管与行业资讯聚合站，每 5 分钟更新。">
+<title>瓷研社 · 口腔产业链与牙科陶瓷资讯</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 44'%3E%3Cpath fill='%236953e7' d='M20 5C6-2-3 9 4 23L10 39Q14 45 17 35L21 23 26 36Q29 43 32 37L39 19Q43 0 25 4L19 10 10 7 20 5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <button id="logo" onclick="home()"><svg width="39" height="41" viewBox="0 0 42 44"><path fill="#6953e7" d="M20 5C6-2-3 9 4 23L10 39Q14 45 17 35L21 23 26 36Q29 43 32 37L39 19Q43 0 25 4L19 10 10 7 20 5"/><path fill="white" d="M32 6Q32 14 24 15Q32 16 32 24Q33 16 40 15Q33 14 32 6"/></svg>瓷研社</button>
+    <nav></nav>
+    <label id="search"></label>
+    <button id="saved" onclick="choose(99)"></button>
+    <button id="menuBtn" type="button" aria-label="打开导航菜单" aria-expanded="false" aria-controls="mnav" onclick="toggleMenu()"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="status">
+    <button onclick="sources()" id="sync">正在读取资讯…</button>
+    <button onclick="sources()" id="sourceBtn">数据来源 ↗</button>
+  </div>
+
+  <div id="updateBar" class="updateBar">
+    <div class="uStat uMode"><span class="uLive"></span><div><b id="uMode">准备中…</b><small id="uTime">—</small></div></div>
+    <div class="uStat uAdded"><b id="uAdded">0</b><small>本次新增</small></div>
+    <div class="uStat uTotal"><b id="uTotal">0</b><small>资讯总量</small></div>
+    <div class="uStat uCount" title="距下次 5 分钟采集"><small><span class="cLong">距下次 5 分钟采集</span><span class="cShort">下次采集</span></small><b id="uCountdown">05:00</b></div>
+    <div class="uBtns">
+      <button id="refreshBtn" onclick="refresh(true)" title="立即检查并更新全部数据源">↻<span class="bLong">　立即刷新</span><span class="bShort"> 刷新</span></button>
+      <button id="settingBtn" onclick="settings()">⚙<span class="bLong">　数据源设置</span><span class="bShort"> 设置</span></button>
+    </div>
+  </div>
+
+  <div id="feedView">
+    <div id="catCards" class="catCards"></div>
+    <div class="columns"><section id="hero"></section><aside id="rank"></aside></div>
+    <div class="columns lower">
+      <section>
+        <div class="line"><h2 id="heading">最新资讯</h2><select id="order"><option>最新发布</option><option>最近收录</option><option>热点优先</option></select></div>
+        <div id="chips"></div>
+        <div id="list"></div>
+      </section>
+      <div>
+        <aside id="topics"><h2>热门关键词</h2><div id="tags"></div></aside>
+        <aside id="brief" class="mini"><h2>行业资讯速递</h2><div></div></aside>
+        <aside id="company" class="mini"><h2>企业动态与投融资</h2><div></div></aside>
+        <aside id="policy" class="mini"><h2>政策与监管</h2><div></div></aside>
+        <aside id="products" class="mini"><h2>材料产品上新</h2><div></div></aside>
+        <aside id="updates" class="mini"><h2>更新记录</h2><div></div><button onclick="refresh(true)">立即检查更新 ↻</button></aside>
+        <aside id="about"><h2>来源追踪</h2><div id="summary"></div><button onclick="sources()">查看全部来源 →</button></aside>
+      </div>
+    </div>
+  </div>
+
+  <section id="sitesView" hidden>
+    <div class="line"><h2>口腔产业链 · 企业与研究站点导航</h2><small id="siteCount"></small></div>
+    <p class="lead">按「上游材料设备 → 中游渠道代理 → 下游连锁诊所」产业链，加上行业媒体、学术期刊与监管展会，收录厂商官网、行业平台与权威检索入口，点击直达。</p>
+    <div id="chainOverview" class="chainOverview"></div>
+    <div class="line siteFilters"><div id="siteChips"></div><div id="siteRegion"></div></div>
+    <label id="siteSearch"></label>
+    <div id="siteGrid" class="siteGrid"></div>
+  </section>
+
+  <section id="compareView" hidden>
+    <div class="line"><h2>氧化锆瓷块 · 竞品参数对比与选型分析</h2><small id="prodCount"></small></div>
+    <p class="lead">汇总国内外 14 个品牌、30 款主流氧化锆瓷块（含翔通光电 XTCERA 全系 6 款），覆盖参数对比、加权选型、临床场景矩阵、品牌市场格局与技术趋势洞察；点击「加入对比」可生成最多 4 款产品的 16 维横向对照表。</p>
+    <div id="cmpTabs" class="cmpTabs"></div>
+
+    <div id="cmpPaneOverview">
+      <div id="cmpStats" class="cmpStats"></div>
+      <div id="compGuide" class="compGuide"></div>
+      <div class="compPanel">
+        <div class="line"><h3>强度 × 透光率定位图</h3><small id="scatterMeta">横轴标称抗弯强度 · 纵轴标称透光率 · 点击圆点加入对比</small></div>
+        <div id="scatterFocus" class="scatterFocus"></div>
+        <div id="scatter"></div>
+        <div id="scatterMissing" class="scatterMissing"></div>
+      </div>
+      <div class="line prodFilters"><div id="prodTiers"></div><div id="prodRegions"></div></div>
+      <div class="prodToolbar"><label id="prodSearch"></label><select id="prodBrand"></select><select id="prodSort"><option>综合排序</option><option>强度由高到低</option><option>透光率由高到低</option><option>强度由低到高</option></select></div>
+      <div id="prodGrid" class="prodGrid"></div>
+      <div class="line cmpTitle"><h3>横向对比台 <small id="cmpCount"></small></h3><button id="cmpClear" onclick="clearCompare()">清空对比</button></div>
+      <div id="cmpTable"></div>
+    </div>
+
+    <div id="cmpPaneDecision" hidden>
+      <h3 class="subHead">加权选型评分器</h3>
+      <p class="lead">拖动 5 个维度权重（0–5），实时计算各产品的综合匹配分；评分基于本页公开参数与定性特征归一化，用于缩小候选范围，不替代临床判断与说明书核验。</p>
+      <div class="decisionGrid"><div id="weightBox" class="weightBox"></div><div id="rankBox" class="rankBox"></div></div>
+      <h3 class="subHead">临床场景选型矩阵</h3>
+      <p class="lead">按修复类型快速定位推荐系列，并查看选型依据与风险提示；点击场景内产品可直接加入横向对比台。</p>
+      <div id="sceneBox" class="sceneBox"></div>
+    </div>
+
+    <div id="cmpPaneBrands" hidden>
+      <h3 class="subHead">品牌格局与厂商档案</h3>
+      <p class="lead">按厂商汇总定位、渠道模式、合规资质、代表系列与核心优势，点击「查看该品牌产品」可跳回产品库并自动筛选。</p>
+      <div id="brandSummary" class="cmpStats"></div>
+      <div id="brandBox" class="brandGrid"></div>
+    </div>
+
+    <div id="cmpPaneInsights" hidden>
+      <h3 class="subHead">技术趋势与临床洞察</h3>
+      <p class="lead">从钇含量晶相、梯度工艺、低温老化、快烧边界到集采与合规，系统梳理氧化锆选型背后的材料学与市场逻辑，附权威期刊与标准入口。</p>
+      <div id="insightBox" class="insightBox"></div>
+      <h3 class="subHead">参数与术语速查</h3>
+      <div id="glossaryBox" class="glossaryBox"></div>
+    </div>
+
+    <p class="note">数据口径：参数取自厂商官网公开规格、产品说明书与同行评议文献，可视化排序用标称代表值（区间取上限或主值），展示以原文为准。不同厂商的测试标准、试件厚度与透光率测量方法存在差异，数值不可直接等同；认证、系统兼容与加工提示为公开资料定性整理，临床选型请结合修复体类型、烧结曲线与设备兼容性，并以最新产品说明书与注册证为准。</p>
+  </section>
+</main>
+
+<footer><div class="wrap">瓷研社 · 口腔产业链与牙科陶瓷资讯聚合　|　数据每 5 分钟检查一次　|　静态快照可直接以 HTML 打开，联网部署后自动同步最新数据</div></footer>
+
+<div id="mnavMask" class="mnavMask" onclick="closeMenu()"></div>
+<aside id="mnav" class="mnav" role="dialog" aria-modal="true" aria-label="站点导航" aria-hidden="true">
+  <div class="mnavHead"><b>站点导航</b><button type="button" onclick="closeMenu()" aria-label="关闭导航">×</button></div>
+  <div id="mnavBody" class="mnavBody"></div>
+  <div class="mnavFoot">
+    <button type="button" onclick="closeMenu();sources()">数据来源</button>
+    <button type="button" onclick="closeMenu();settings()">数据源设置</button>
+  </div>
+</aside>
+
+<dialog><button id="close" onclick="this.parentNode.close()">×</button><div id="content"></div></dialog>
+<button id="backTop" type="button" aria-label="返回顶部" title="返回顶部" onclick="toTop()"><svg class="btIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="zh.js"></script>
+<script src="sites.js"></script>
+<script src="products.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
