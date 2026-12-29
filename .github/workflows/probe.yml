@@ -8,18 +8,19 @@ jobs:
       - name: probe endpoints
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           echo "== health =="
-          curl -sS --max-time 30 -w "\nHTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/health" | head -c 800
-          echo
-          echo "== feed (1st) =="
-          curl -sS --max-time 100 -o /tmp/feed.json -w "HTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/feed?probe=1"
+          curl -sS --max-time 30 -D /tmp/hh.txt "${SITE_URL%/}/api/health"; echo; grep -iE "^(HTTP/|date:|cache-control|x-vercel)" /tmp/hh.txt
+          echo "== update #1 =="
+          curl -sS --max-time 30 -D /tmp/uh.txt "${SITE_URL%/}/api/update?p=1"; echo; grep -iE "^(HTTP/|date:|cache-control|x-vercel)" /tmp/uh.txt
+          sleep 3
+          echo "== update #2 =="
+          curl -sS --max-time 30 "${SITE_URL%/}/api/update?p=2"; echo
+          echo "== cron force=0 =="
+          curl -sS --max-time 60 -H "Authorization: Bearer ${CRON_SECRET}" "${SITE_URL%/}/api/cron?force=0"; echo
+          echo "== feed =="
+          curl -sS --max-time 90 -o /tmp/feed.json -w "HTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/feed?p=3"
           python3 -c "import json;d=json.load(open('/tmp/feed.json',encoding='utf-8'));print('FEED time=',d.get('time'),'items=',len(d.get('items',{})),'sources=',len(d.get('sources',{})))" || head -c 200 /tmp/feed.json
-          echo "== update =="
-          curl -sS --max-time 100 -w "\nHTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/update?probe=1" | head -c 700
-          echo
-          echo "== feed (after update) =="
-          curl -sS --max-time 100 -o /tmp/feed2.json -w "HTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/feed?probe=2"
-          python3 -c "import json;d=json.load(open('/tmp/feed2.json',encoding='utf-8'));print('FEED2 time=',d.get('time'),'items=',len(d.get('items',{})),'sources=',len(d.get('sources',{})))" || head -c 200 /tmp/feed2.json
-          echo "== index refs =="
-          curl -sS --max-time 30 "${SITE_URL%/}/" | grep -oE "data\.js[^\"']*|app\.js[^\"']*|app\.css[^\"']*" | head -6
+          echo "== jsonbin public snapshots? =="
+          curl -sS --max-time 20 -o /dev/null -w "raw.githubusercontent -> %{http_code} %{time_total}s\n" "https://raw.githubusercontent.com/hygge666/Zirconia-hotrss-reacher/main/data/snapshot.json"
