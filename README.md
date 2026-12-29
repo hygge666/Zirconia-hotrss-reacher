@@ -1,10 +1,10 @@
 # 瓷研社 · 口腔产业链与牙科陶瓷资讯站
 
-由原「开发新软件项目」基础网站完善而来：**Vercel 可部署 + 双击 HTML 即可查看 + 每 5 分钟数据更新 + 7 类资讯分类 + 191 个口腔产业链站点导航 + 30 款主流氧化锆竞品深度分析 + 热度动态封面 + 悬浮返回顶部**。
+由原「开发新软件项目」基础网站完善而来：**Vercel 可部署 + 双击 HTML 即可查看 + 每 30 分钟数据更新 + 7 类资讯分类 + 191 个口腔产业链站点导航 + 30 款主流氧化锆竞品深度分析 + 热度动态封面 + 悬浮返回顶部**。
 
 ## 一句话架构
 
-前端是纯静态文件（无构建步骤），数据既可以来自内置的 `data.js` 快照（`file://` 直接打开），也可以来自 Vercel Python Functions 提供的 `/api/feed`（联网部署时自动切换）。采集器 `collector.py` 聚合 28 个数据源：GitHub Actions 每 5 分钟执行一次真实采集，把最新快照提交到仓库的 **`snapshot` 分支**（单提交、强制推送，不触发 Vercel 重新部署）；Vercel 后端 `/api/feed` 直接读取 `snapshot` 分支的原始 JSON，因此所有实例、所有访客看到的是同一份最新数据；点击「立即刷新」时 `/api/update` 还会在当前实例内基于最新快照实时采集一次并直接返回结果，即使 Actions 未运行也能真正更新。
+前端是纯静态文件（无构建步骤），数据既可以来自内置的 `data.js` 快照（`file://` 直接打开），也可以来自 Vercel Python Functions 提供的 `/api/feed`（联网部署时自动切换）。采集器 `collector.py` 聚合 28 个数据源：GitHub Actions 每 30 分钟执行一次真实采集，把最新快照提交到仓库的 **`snapshot` 分支**（单提交、强制推送，且分支内含禁用部署的 `vercel.json`，不会触发 Vercel 重新部署与失败邮件）；Vercel 后端 `/api/feed` 直接读取 `snapshot` 分支的原始 JSON，因此所有实例、所有访客看到的是同一份最新数据；点击「立即刷新」时 `/api/update` 还会在当前实例内基于最新快照实时采集一次并直接返回结果，即使 Actions 未运行也能真正更新。
 
 ## 三种使用方式
 
@@ -24,13 +24,13 @@ npm i -g vercel && vercel --prod
 
 > **Vercel 新版 Python 运行时**（2025 起）按 WSGI/ASGI 单个入口识别 Python 项目，旧式 `api/xxx.py` + `class handler(BaseHTTPRequestHandler)` 会被拒绝并报 `PYTHON_ENTRYPOINT_NOT_FOUND`。因此本项目采用官方推荐结构：后端为单个 Flask 应用 **`app.py`（导出 `app`）**，前端静态文件全部位于 **`public/`**，由 Vercel 的 Flask 框架预设自动托管。
 
-`public/` 下静态文件自动作为站点发布（`/index.html`、`/assets/*`、`/data.js`）；`app.py` 中的路由成为同一个 Serverless Function：`/api/feed`（读取 snapshot 分支最新快照，跨实例一致）、`/api/update`（「立即刷新」：快照过期时实时采集并返回最新数据，`manual=1` 为手动手动阈值 45 秒，自动轮询阈值 240 秒）、`/api/cron`（定时/外部调用入口，CRON_SECRET 鉴权）、`/api/health`（健康检查，返回数据时间、条数与来源）。依赖由 `requirements.txt` 安装（requests、beautifulsoup4、flask），无需任何构建命令。
+`public/` 下静态文件自动作为站点发布（`/index.html`、`/assets/*`、`/data.js`）；`app.py` 中的路由成为同一个 Serverless Function：`/api/feed`（读取 snapshot 分支最新快照，跨实例一致）、`/api/update`（「立即刷新」：快照过期时实时采集并返回最新数据，`manual=1` 为手动手动阈值 45 秒，自动轮询阈值 1500 秒）、`/api/cron`（定时/外部调用入口，CRON_SECRET 鉴权）、`/api/health`（健康检查，返回数据时间、条数与来源）。依赖由 `requirements.txt` 安装（requests、beautifulsoup4、flask），无需任何构建命令。
 
 **无需配置任何 Vercel 环境变量即可实现真实更新：**
 
 - **数据持久化 = GitHub 仓库的 `snapshot` 分支**。Serverless 实例没有持久磁盘，且每次冷启动都读打包时的旧快照，这正是旧版「自动更新是假的、数据仍是部署前缓存」的根因；现在所有采集结果写入 `snapshot` 分支，函数每次按需读取，不再依赖实例内存或 Upstash Redis（如已配置 Redis 仍兼容）。
-- **每 5 分钟自动采集 = `.github/workflows/refresh.yml` + `scripts/loop_refresh.py`**：GitHub 的 `schedule */5` 高频 cron 经常延迟甚至跳过（实测会出现 30 分钟到数小时空档，本仓库曾 3 小时无一次定时 run），所以改为**常驻循环 job + 自续期**：job 启动后严格按整 5 分钟对齐，循环执行「读取 `snapshot` 分支最新快照为基线 → `collector` 真实增量采集 → 以单提交强制推回 `snapshot` 分支」，单个 job 运行约 5.5 小时；job 结束时用 `GITHUB_TOKEN` 调 `workflow_dispatch` 触发下一个 job 无缝接手（`actions: write` 权限），完全不依赖 GitHub 定时器；外层 schedule 仅作额外兜底，`concurrency(cancel-in-progress)` 保证同一时刻只有一个采集 job。公开仓库 Actions 分钟数免费不限量，无需任何 Secrets。
-- **立即刷新 = `/api/update` 内联采集**：前端点击或每 5 分钟轮询时，若最新快照已超过阈值，就在 Vercel 函数内（约 4–15 秒，60 秒上限内）直接抓取并合并，把最新数据随响应返回前端立即渲染；即使 Actions 尚未推送，页面打开期间也会每 5 分钟真正更新。
+- **每 30 分钟自动采集 = `.github/workflows/refresh.yml` + `scripts/loop_refresh.py`**：GitHub 的 `schedule */5` 高频 cron 经常延迟甚至跳过（实测会出现 30 分钟到数小时空档，本仓库曾 3 小时无一次定时 run），所以改为**常驻循环 job + 自续期**：job 启动后严格按整 30 分钟对齐，循环执行「读取 `snapshot` 分支最新快照为基线 → `collector` 真实增量采集 → 以单提交强制推回 `snapshot` 分支」，单个 job 运行约 5.5 小时；job 结束时用 `GITHUB_TOKEN` 调 `workflow_dispatch` 触发下一个 job 无缝接手（`actions: write` 权限），完全不依赖 GitHub 定时器；外层 schedule 仅作额外兜底，`concurrency(cancel-in-progress)` 保证同一时刻只有一个采集 job。公开仓库 Actions 分钟数免费不限量，无需任何 Secrets。
+- **立即刷新 = `/api/update` 内联采集**：前端点击或每 30 分钟轮询时，若最新快照已超过阈值，就在 Vercel 函数内（约 4–15 秒，60 秒上限内）直接抓取并合并，把最新数据随响应返回前端立即渲染；即使 Actions 尚未推送，页面打开期间也会每 30 分钟真正更新。
 - **前端容错**：`refresh()` 带超时与重试（更新接口 15s/24s，只读接口 10s×2），任一接口不可用时保留当前已渲染数据、20 秒后自动重试并如实提示，不再长时间卡在「更新中」或误清空为旧快照；`/api/feed` 允许 Vercel 边缘节点缓存 15 秒，国内访问更快更稳。
 - **前端 + 页脚**：顶部状态条显示「上次检查」时间；页脚显示「本站已稳定运行 X 天 X 小时 X 分 X 秒」（自 2026-12-28 14:30 起算，每秒刷新）。
 
@@ -45,31 +45,31 @@ cd public && python -m http.server 8765   # 浏览 http://127.0.0.1:8765（前�
 python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建 public/data.js / data/snapshot.json
 ```
 
-## 每 5 分钟更新 + 信息更新功能
+## 每 30 分钟更新 + 信息更新功能
 
 | 功能 | 位置 | 行为 |
 | --- | --- | --- |
-| **5 分钟倒计时** | 顶部更新条「距下次自动刷新 `04:59`」 | 每秒递减；归零自动执行一次完整更新并重置为 05:00 |
+| **30 分钟倒计时** | 顶部更新条「距下次自动刷新 `29:59`」 | 每秒递减；归零自动执行一次完整更新并重置为 30:00 |
 | **↻ 立即刷新** | 顶部更新条 / 更新记录侧栏 / 数据来源弹窗 | 立即调用 `/api/update` 触发服务端采集，再拉 `/api/feed` 重渲染 |
 | **本次新增 / 资讯总量** | 顶部更新条 | 刷新后与上一轮 URL 集合做差，显示真实新增条数与总条数 |
-| **NEW 角标** | 列表、速览栏、详情弹窗 | 首次收录时间落在最近一轮（5 分钟内）的条目打上红色 NEW |
+| **NEW 角标** | 列表、速览栏、详情弹窗 | 首次收录时间落在最近一轮（30 分钟内）的条目打上红色 NEW |
 | **更新记录** | 右栏 | 记录最近 6 次检查：检查了几个来源、新增几条、是否有源异常，带时间戳 |
 | **toast 更新提示** | 右下角 | 「更新完成，本次新增 N 条」/「已是最新」/「接口失败已回退快照」 |
-| **⚙ 数据源设置** | 顶部更新条 | 双击 HTML 时填入已部署的 `/api/feed` 地址，本地也能每 5 分钟联网更新；存 localStorage |
+| **⚙ 数据源设置** | 顶部更新条 | 双击 HTML 时填入已部署的 `/api/feed` 地址，本地也能每 30 分钟联网更新；存 localStorage |
 | **状态灯** | 更新条左侧 | 绿色=实时接口、橙色=本地快照、闪烁=正在更新 |
 
-页面切回前台时若距上次检查超过 5 分钟，会自动补一次刷新。
+页面切回前台时若距上次检查超过 30 分钟，会自动补一次刷新。
 
-> **重要区分：每秒只递减倒计时显示，绝不每 5 秒采集数据。** `app.js` 中 `CYCLE=300000`（300 秒 = 5 分钟）控制采集周期，`setInterval(tick,1000)` 只负责每秒更新倒计时文本；服务端 `collector.update()` 默认 `max_age=285` 秒防抖，保证 5 分钟内不会重复采集，到点才真正执行 27 个活跃源的增量采集（本地实测约 14 秒完成）。其中 3 个静态目录源（爱迪特产品目录、Ivoclar 产品页、Europe PMC 历史专利）按日检查，1 个手工专利源不参与实时采集，其余 23 个资讯/论文源严格按 5 分钟采集。
+> **重要区分：每秒只递减倒计时显示，绝不每 5 秒采集数据。** `app.js` 中 `CYCLE=1800000`（1800 秒 = 30 分钟）控制采集周期，`setInterval(tick,1000)` 只负责每秒更新倒计时文本；服务端 `collector.update()` 常驻循环每轮显式 `force=True` 采集一次，到点才真正执行 27 个活跃源的增量采集（本地实测约 14 秒完成）。其中 3 个静态目录源（爱迪特产品目录、Ivoclar 产品页、Europe PMC 历史专利）按日检查，1 个手工专利源不参与实时采集，其余 23 个资讯/论文源严格按 30 分钟采集。
 
 ### 触发机制（真实采集，非缓存刷新）
 
 | 机制 | 适用 | 说明 |
 | --- | --- | --- |
-| **GitHub Actions 常驻循环采集** | 所有部署 | `.github/workflows/refresh.yml` 启动约 5.5 小时的长 job，内部每 5 分钟真实采集并推送 `snapshot` 分支；`/api/feed` 始终读取该分支最新快照 |
-| **前端倒计时主动刷新** | 所有部署 | `app.js` 的 `tick()` 每秒推进，到点调用 `refresh()` → `/api/update`（快照超过 240 秒即实时采集并直接返回最新数据） |
+| **GitHub Actions 常驻循环采集** | 所有部署 | `.github/workflows/refresh.yml` 启动约 5.5 小时的长 job，内部每 30 分钟真实采集并推送 `snapshot` 分支；`/api/feed` 始终读取该分支最新快照 |
+| **前端倒计时主动刷新** | 所有部署 | `app.js` 的 `tick()` 每秒推进，到点调用 `refresh()` → `/api/update`（快照超过 1500 秒即实时采集并直接返回最新数据） |
 | **↻ 立即刷新（手动）** | 所有部署 | 调用 `/api/update?manual=1`：快照超过 45 秒即实时采集全部 27 个活跃源（约 14 秒），返回新增条数与最新快照，前端立即渲染 |
-| Vercel 原生 Cron | Pro / Enterprise | 把 `vercel.pro.json` 复制覆盖 `vercel.json`，即每 5 分钟调用 `/api/cron`（内联采集；持久化仍由 snapshot 分支承担） |
+| Vercel 原生 Cron | Pro / Enterprise | 把 `vercel.pro.json` 复制覆盖 `vercel.json`，即每 30 分钟调用 `/api/cron`（内联采集；持久化仍由 snapshot 分支承担） |
 
 `/api/update` 是公开端点（不需要 `CRON_SECRET`），返回 `added` / `failed` / `checked` / `time` / `total` / `mode` / `data`；`mode` 为 `inline`（真实采集）、`recent`（刚采集过）或 `busy`（同实例并发中）。
 
@@ -81,7 +81,7 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 ### 1. 新增 7 类资讯分类与导航栏
 
-顶部导航扩展为：`首页 · 材料产品 · 学术论文 · 专利技术 · 行业资讯 · 企业动态 · 政策监管 · 展会数据 · 产业链站点 · 竞品分析`，并保留「我的收藏」；首页新增 7 张分类速览卡（实时显示条数），右侧新增「企业动态与投融资」「政策与监管」速递栏，热门关键词扩充至 17 个。首页封面由热度算法动态生成，随每 5 分钟采集自动更新（详见下文 v5 升级）。
+顶部导航扩展为：`首页 · 材料产品 · 学术论文 · 专利技术 · 行业资讯 · 企业动态 · 政策监管 · 展会数据 · 产业链站点 · 竞品分析`，并保留「我的收藏」；首页新增 7 张分类速览卡（实时显示条数），右侧新增「企业动态与投融资」「政策与监管」速递栏，热门关键词扩充至 17 个。首页封面由热度算法动态生成，随每 30 分钟采集自动更新（详见下文 v5 升级）。
 
 `collector.py` 中的 `classify()` 按标题规则自动归类：展会/会议/榜单 → 展会数据，药监局/集采/指导原则/标准 → 政策监管，融资/并购/上市/合作 → 企业动态，新品/瓷块/材料 → 材料产品。
 
@@ -146,7 +146,7 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 - **顶栏精简为 56px 单行**：LOGO + 搜索框（自适应宽度，占位文案缩短为「搜索资讯」）+ 收藏图标 + 菜单按钮；原来那一行 11 项的横向滚动导航不再挤在页面上。
 - **抽屉导航**：点右上角按钮从右侧滑出（`min(86vw, 340px)`），内含 8 个资讯分类（带实时条数）、我的收藏、产业链站点、竞品分析，底部常驻「数据来源 / 数据源设置」；支持遮罩点击、Esc、选中即关闭，打开时锁定页面滚动，选中项高亮。
-- **更新状态卡压成两行**：第一行「模式 + 时间 + 下次采集倒计时」，第二行「本次新增 / 资讯总量 + 刷新 / 设置（短文案）」；「距下次 5 分钟采集」在手机上显示为「下次采集」并保留 `title` 说明，倒计时仍是 5 分钟周期。
+- **更新状态卡压成两行**：第一行「模式 + 时间 + 下次采集倒计时」，第二行「本次新增 / 资讯总量 + 刷新 / 设置（短文案）」；「距下次 30 分钟采集」在手机上显示为「下次采集」并保留 `title` 说明，倒计时仍是 30 分钟周期。
 - **7 张分类速览卡改为横向滑动条**（132px 宽卡片，右侧露出半张提示可滑），取代原来的 4 行网格。
 - **其他**：状态行缩为 40px 并改用短文案；标题行允许换行避免计数挤压；`html,body` 禁止横向溢出；跨越 820px 断点（如旋转屏幕）时自动关闭抽屉并重排文案。
 
@@ -154,9 +154,9 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 ### 5. 首页热度动态封面（v5 新增）
 
-首页封面不再是固定 4 条标题匹配，而是随 **每 5 分钟采集**自动重算并轮播（最多 6 张）：
+首页封面不再是固定 4 条标题匹配，而是随 **每 30 分钟采集**自动重算并轮播（最多 6 张）：
 
-- **第 1 张「本次采集主推」**：从本次新增条目中按热度选出最高者（无新增时取当前热度最高），每次采集后自动刷新并显示「封面随 5 分钟采集同步（HH:MM:SS）」。
+- **第 1 张「本次采集主推」**：从本次新增条目中按热度选出最高者（无新增时取当前热度最高），每次采集后自动刷新并显示「封面随 30 分钟采集同步（HH:MM:SS）」。
 - **第 2 张「今日热度主推」**：按日期从前 10 位候选中确定性选取并缓存于 `localStorage`，当天保持稳定，实现「每日热度最高推广」。
 - **其余「热点推荐」**：按综合热度补足，7 秒自动轮播，支持圆点/箭头手动切换与「封面规则」弹窗查看评分构成与当前封面列表。
 
@@ -185,7 +185,7 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 ```
 public/index.html   # 双击即可查看的首页（分类速览 / 动态封面 / 产业链站点 / 竞品分析视图）
-public/app.css / public/app.js  # 样式与逻辑（8 类资讯 + 2 个功能导航、热度动态封面、产业链图谱、竞品深度分析、5 分钟倒计时、来源分组）
+public/app.css / public/app.js  # 样式与逻辑（8 类资讯 + 2 个功能导航、热度动态封面、产业链图谱、竞品深度分析、30 分钟倒计时、来源分组）
 public/data.js      # 内置快照（window.__SNAPSHOT__，含 sources / meta / cats）
 public/zh.js / public/sites.js  # 中文编译标题 / 191 个产业链站点库（含 33 个学术期刊与数据库）
 public/products.js  # 14 个品牌 / 30 款氧化锆竞品参数、短标签、品牌档案、8 类临床场景、7 篇技术洞察、术语表
@@ -194,10 +194,10 @@ data/snapshot.json  # 随代码打包的基线快照（部署时的兜底数据�
 collector.py        # 采集核心：28 源聚合、7 类自动分类
 app.py              # Vercel Flask 单入口：/api/feed、/api/update、/api/cron、/api/health（读取 snapshot 分支 + 内联实时采集）
 vercel.json         # 部署配置（app.py 入口、maxDuration 60、excludeFiles）
-vercel.pro.json     # Pro 计划：追加每 5 分钟 Cron
+vercel.pro.json     # Pro 计划：追加每 30 分钟 Cron
 requirements.txt    # Python 依赖（requests / beautifulsoup4 / flask）
-.github/workflows/refresh.yml  # 常驻循环 job：每 5 分钟真实采集并推送 snapshot 分支（公开仓库免费不限量）
-scripts/loop_refresh.py        # 循环采集核心：按整 5 分钟对齐，增量采集 + commit-tree 单提交推送 snapshot
+.github/workflows/refresh.yml  # 常驻循环 job：每 30 分钟真实采集并推送 snapshot 分支（公开仓库免费不限量）
+scripts/loop_refresh.py        # 循环采集核心：按整 30 分钟对齐，增量采集 + commit-tree 单提交推送 snapshot
 scripts/actions_refresh.py     # 单次 Actions 采集脚本（以 snapshot 分支为基线增量合并，可手动运行）
 scripts/refresh_snapshot.py    # 本地重建静态快照
 scripts/backfill_dates.py      # 回填来源日期（补抓缺失日期的详情页发布日期）

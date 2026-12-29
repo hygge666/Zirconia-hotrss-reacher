@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""GitHub Actions 常驻循环：每 5 分钟增量采集一次，并把单提交强制推送到 snapshot 分支。
+"""GitHub Actions 常驻循环：每 30 分钟增量采集一次，并把单提交强制推送到 snapshot 分支。
 
-为什么用常驻循环而不是纯 schedule */5：
-  GitHub 对高频 cron（*/5）经常延迟甚至跳过，实测常出现 30 分钟~数小时的空档；
-  这里由一个最长运行约 5.5 小时的 job 内部按整 5 分钟循环采集+推送，
-  外层 schedule 每 1.5 小时左右拉起一次并取消旧 job（concurrency），实现无缝衔接。
+为什么用常驻循环而不是纯 schedule：
+  GitHub 对高频 cron 经常延迟甚至跳过，实测常出现 30 分钟~数小时的空档；
+  这里由一个最长运行约 5.5 小时的 job 内部按整 30 分钟循环采集+推送，结束时自续期下一个 job。
+  snapshot 分支同时携带 vercel.json（git.deploymentEnabled.snapshot=false），避免每次推送触发 Vercel 部署/失败邮件。
 """
 import json
 import math
@@ -22,9 +22,10 @@ os.chdir(ROOT)
 os.environ.pop('VERCEL', None)          # 确保走本地文件写入
 import collector  # noqa: E402
 
-INTERVAL = int(os.getenv('REFRESH_INTERVAL', '300'))       # 秒：每 5 分钟一轮
+INTERVAL = int(os.getenv('REFRESH_INTERVAL', '1800'))      # 秒：每 30 分钟一轮
 LIFETIME = int(os.getenv('LOOP_MINUTES', '330')) * 60      # 秒：单 job 循环时长（< 6 小时上限）
 GIT = os.getenv('GIT_BIN', 'git')
+SNAPSHOT_VERCEL_JSON = '{"git":{"deploymentEnabled":{"snapshot":false}}}\n'
 
 
 def git(*args, input_text=None, check=False):
@@ -57,12 +58,18 @@ def fetch_base():
 
 
 def publish(data):
-    """用 commit-tree 生成单提交（无父提交）并强制推送到 snapshot 分支，不触发重新部署。"""
+    """用 commit-tree 生成单提交（无父提交）并强制推送到 snapshot 分支。
+
+    提交树里除 data/snapshot.json 外还放一份 vercel.json（snapshot 分支禁用自动部署），
+    让 Vercel 读取该分支配置后直接跳过，不再产生部署失败邮件。
+    """
     _, blob, _ = git('hash-object', '-w', 'data/snapshot.json', check=True)
     blob = blob.strip()
     # mktree 不支持嵌套路径：先造 data/ 子树，再造根树
     _, sub, _ = git('mktree', input_text='100644 blob %s\tsnapshot.json\n' % blob, check=True)
-    _, tree, _ = git('mktree', input_text='040000 tree %s\tdata\n' % sub.strip(), check=True)
+    _, vblob, _ = git('hash-object', '-w', '--stdin', input_text=SNAPSHOT_VERCEL_JSON, check=True)
+    vblob = vblob.strip()
+    _, tree, _ = git('mktree', input_text='040000 tree %s\tdata\n100644 blob %s\tvercel.json\n' % (sub.strip(), vblob), check=True)
     msg = 'chore(snapshot): %d 条 · %s' % (len(data.get('items', {})), data.get('time', ''))
     _, commit, _ = git('-c', 'user.name=ciyanshe-bot',
                        '-c', 'user.email=ciyanshe-bot@users.noreply.github.com',
@@ -123,13 +130,13 @@ def main():
         now = time.time()
         if now >= deadline:
             break
-        # 对齐到下一个整 5 分钟（偏移 6 秒，避开整点边界竞争）
+        # 对齐到下一个整 30 分钟（偏移 6 秒，避开整点边界竞争）
         nxt = (math.floor(now / INTERVAL) + 1) * INTERVAL + 6
         wait = max(3, min(nxt - now, deadline - now + 1))
         print('    下一轮 %s UTC（等待 %.0fs）' % (time.strftime('%H:%M:%S', time.gmtime(nxt)), wait), flush=True)
         time.sleep(wait)
     print('loop done: %d cycles' % cycle, flush=True)
-    # 自续期：最后一个 5 分钟轮次已经对齐执行完，这里触发下一个 5.5 小时 job 无缝接手
+    # 自续期：最后一个 30 分钟轮次已经对齐执行完，这里触发下一个 5.5 小时 job 无缝接手
     for attempt in range(3):
         if renew():
             break

@@ -1,9 +1,9 @@
 /* 瓷研社前端 v5：file:// 双击可用（内置快照），HTTP 部署后自动切换为实时接口；
-   8 类资讯导航 + 产业链站点目录 + 氧化锆竞品深度分析 + 热度动态封面 + 每 5 分钟自动更新 */
+   8 类资讯导航 + 产业链站点目录 + 氧化锆竞品深度分析 + 热度动态封面 + 每 30 分钟自动更新 */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const icon=(path,fill='none')=>`<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="${fill}">${path}</svg>`;
 const mark=b=>icon('<path d="M5 4Q5 2 7 2H17Q19 2 19 4V22L12 17 5 22Z"/>',b?'currentColor':'none');
-const CYCLE=300000; // 每 5 分钟
+const CYCLE=1800000; // 每 30 分钟
 const SITE_START=new Date('2026-12-28T14:30:00+08:00').getTime(); // 建站时间：2026-12-28 14:30（北京时间）
 const SAVED=99;
 const names=['首页','材料产品','学术论文','专利技术','行业资讯','企业动态','政策监管','展会数据'];
@@ -61,7 +61,7 @@ function endpoints(){
 }
 function settings(){
   const cur=localStorage.getItem('ciyan_api')||window.__LIVE_API__||'';
-  show(`<h2>数据源设置</h2><div class="srcnote">当前：<b>${online?'实时接口（'+esc(apiBase()||'同站 /api/feed')+'）':'内置静态快照'}</b></div><p class="cfgTip">部署到 Vercel 后，把站点地址粘进来（例如 <code>https://xxx.vercel.app/api/feed</code> 或直接填 <code>https://xxx.vercel.app</code>），本机双击打开的 HTML 也会每 5 分钟联网更新。留空则恢复纯离线快照。</p><div class="cfgRow"><input id="cfgUrl" type="text" placeholder="https://your-project.vercel.app/api/feed" value="${esc(cur)}"><button onclick="saveCfg()">保存并立即刷新</button></div><p class="cfgTip">更新机制：页面每秒显示倒计时，到点自动调用 <code>/api/update</code> 触发服务端增量采集，再拉取 <code>/api/feed</code> 渲染；也可随时点「↻ 立即刷新」。服务端另有 Vercel Cron / GitHub Actions 每 5 分钟兜底。</p>`);
+  show(`<h2>数据源设置</h2><div class="srcnote">当前：<b>${online?'实时接口（'+esc(apiBase()||'同站 /api/feed')+'）':'内置静态快照'}</b></div><p class="cfgTip">部署到 Vercel 后，把站点地址粘进来（例如 <code>https://xxx.vercel.app/api/feed</code> 或直接填 <code>https://xxx.vercel.app</code>），本机双击打开的 HTML 也会每 30 分钟联网更新。留空则恢复纯离线快照。</p><div class="cfgRow"><input id="cfgUrl" type="text" placeholder="https://your-project.vercel.app/api/feed" value="${esc(cur)}"><button onclick="saveCfg()">保存并立即刷新</button></div><p class="cfgTip">更新机制：页面每秒显示倒计时，到点自动调用 <code>/api/update</code> 触发服务端增量采集，再拉取 <code>/api/feed</code> 渲染；也可随时点「↻ 立即刷新」。服务端另有 GitHub Actions 每 30 分钟兜底。</p>`);
 }
 function saveCfg(){
   let v=($('#cfgUrl').value||'').trim().replace(/\/$/,'');
@@ -122,7 +122,7 @@ function renderCmpTabs(){
 function keyword(t){closeMenu();view='feed';cat=0;input.value=t;limit=12;renderViews();draw();scrollTo(0,0)}
 function toggle(i){let u=rows[i].url;saved.has(u)?saved.delete(u):saved.add(u);localStorage.saved=JSON.stringify([...saved]);draw();renderMenu()}
 function img(x){return `assets/${x.photo?'h'+x.photo:(x.pic||photo[x.i%6])}.webp`}
-function isNew(x,d){return !!(x.first&&d&&d.time&&Math.abs((Date.parse(x.first)||0)-(Date.parse(d.time)||0))<300000)}
+function isNew(x,d){return !!(x.first&&d&&d.time&&Math.abs((Date.parse(x.first)||0)-(Date.parse(d.time)||0))<CYCLE)}
 function isCN(r){return String(r||'').startsWith('中国')}
 /* ---------------- 统一来源日期：全站一律展示到具体某一天 ----------------
    date 为真实发布日期（YYYY-MM-DD）；厂商产品目录等来源页不标发布日时，
@@ -139,7 +139,7 @@ function dateDetail(x){
   return (x?.date&&!x?.dateEst)?d:`${d}（来源页未标注发布日，按首次收录日期展示）`;
 }
 
-/* ---------------- 动态封面：随 5 分钟采集重建 + 每日热度主推 ---------------- */
+/* ---------------- 动态封面：随 30 分钟采集重建 + 每日热度主推 ---------------- */
 const HOT_TOPIC=[
   [/氧化锆|zirconia|全锆/i,8],[/多层|渐变|multilayer|gradient/i,6],[/烧结|sinter|快烧/i,5],
   [/透光|translucen|强度|flexural|抗折/i,5],[/获批|注册|NMPA|FDA|集采|医保|政策/i,6],
@@ -186,12 +186,12 @@ function buildCover(d){
   }
 }
 function coverRules(){
-  show(`<h2>首页封面推荐规则</h2><div class="srcnote">封面不写死，随每次 <b>5 分钟数据采集</b>自动重算；每日另锁定一条「今日热度主推」，兼顾时效与稳定。当前封面更新于 <b>${esc(coverStamp)}</b>（${online?'实时接口':'本地快照'}）。</div><h3 class="srcGroup">热度评分构成 <small>满分约 120</small></h3><p>① 发布时效（越新越高，最高 38 分）＋ ② 本次采集新增（+30 分）＋ ③ 收录时效（最高 10 分）＋ ④ 主题匹配度（氧化锆、多层渐变、烧结、透光、获批、集采、融资、新品、展会等，最高 30 分）＋ ⑤ 分类权重（材料产品/企业动态 14 分，行业资讯/政策 12 分，学术/专利较低）＋ ⑥ 权威产业来源加权（+4 分）。</p><h3 class="srcGroup">当前封面轮播 <small>${slides.length} 张</small></h3>${slides.map((x,i)=>`<div class="source"><b>${i+1}. ${esc(x.coverBadge)}</b> · 热度 ${x.heat}<small>${esc(x.head)}　·　${esc(x.source)}　·　${dateLabel(x)}</small></div>`).join('')}<p>「今日热度主推」按当天日期从前 10 位候选中确定性选取并缓存，当天保持稳定；其余轮播位每 5 分钟随最新采集刷新。点击封面可查看原文详情。</p>`);
+  show(`<h2>首页封面推荐规则</h2><div class="srcnote">封面不写死，随每次 <b>30 分钟数据采集</b>自动重算；每日另锁定一条「今日热度主推」，兼顾时效与稳定。当前封面更新于 <b>${esc(coverStamp)}</b>（${online?'实时接口':'本地快照'}）。</div><h3 class="srcGroup">热度评分构成 <small>满分约 120</small></h3><p>① 发布时效（越新越高，最高 38 分）＋ ② 本次采集新增（+30 分）＋ ③ 收录时效（最高 10 分）＋ ④ 主题匹配度（氧化锆、多层渐变、烧结、透光、获批、集采、融资、新品、展会等，最高 30 分）＋ ⑤ 分类权重（材料产品/企业动态 14 分，行业资讯/政策 12 分，学术/专利较低）＋ ⑥ 权威产业来源加权（+4 分）。</p><h3 class="srcGroup">当前封面轮播 <small>${slides.length} 张</small></h3>${slides.map((x,i)=>`<div class="source"><b>${i+1}. ${esc(x.coverBadge)}</b> · 热度 ${x.heat}<small>${esc(x.head)}　·　${esc(x.source)}　·　${dateLabel(x)}</small></div>`).join('')}<p>「今日热度主推」按当天日期从前 10 位候选中确定性选取并缓存，当天保持稳定；其余轮播位每 30 分钟随最新采集刷新。点击封面可查看原文详情。</p>`);
 }
 function hero(n){
   slide=(n+slides.length)%slides.length;let x=slides[slide];
   if(!x){$('#hero').innerHTML=`<img alt="" src="assets/h6.webp"><button class="heroText" onclick="sitesPage()"><span class="badge">✦　焦点精选</span><h1>义齿氧化锆与口腔产业链资讯聚合</h1><div class="meta">论文 · 专利 · 材料产品 · 企业动态 · 政策监管</div></button>`;return}
-  $('#hero').innerHTML=`<img alt="" src="assets/h${x.photo}.webp"><button class="heroText" onclick="detail(${x.i})"><div class="heroBadgeRow"><span class="badge">✦　${esc(x.coverBadge||'焦点精选')}</span><span class="type c${x.cat}">${catName(x.cat)}</span><span class="heroHeat">热度 ${x.heat||0}</span></div><h1>${esc(x.head)}</h1><div class="meta">${esc(x.source)}　·　${dateLabel(x)}</div><span class="heroStamp">${esc(x.coverNote||'')} · 封面随 5 分钟采集同步（${coverStamp}）　查看原文 ↗</span></button><div class="ctrl"><div class="dots">${slides.map((_,j)=>`<button aria-label="第${j+1}篇" class="${slide===j?'on':''}" onclick="hero(${j})"></button>`).join('')}</div><button class="arrow" aria-label="上一篇" onclick="hero(slide-1)">‹</button><button class="arrow" aria-label="下一篇" onclick="hero(slide+1)">›</button></div>`;
+  $('#hero').innerHTML=`<img alt="" src="assets/h${x.photo}.webp"><button class="heroText" onclick="detail(${x.i})"><div class="heroBadgeRow"><span class="badge">✦　${esc(x.coverBadge||'焦点精选')}</span><span class="type c${x.cat}">${catName(x.cat)}</span><span class="heroHeat">热度 ${x.heat||0}</span></div><h1>${esc(x.head)}</h1><div class="meta">${esc(x.source)}　·　${dateLabel(x)}</div><span class="heroStamp">${esc(x.coverNote||'')} · 封面随 30 分钟采集同步（${coverStamp}）　查看原文 ↗</span></button><div class="ctrl"><div class="dots">${slides.map((_,j)=>`<button aria-label="第${j+1}篇" class="${slide===j?'on':''}" onclick="hero(${j})"></button>`).join('')}</div><button class="arrow" aria-label="上一篇" onclick="hero(slide-1)">‹</button><button class="arrow" aria-label="下一篇" onclick="hero(slide+1)">›</button></div>`;
 }
 function renderCatCards(){
   const ids=[1,4,5,6,7,2,3];
@@ -216,7 +216,7 @@ function sources(){
   const groups={};
   Object.entries(src).forEach(([s,v])=>{let m=meta[s]||{},k=m.kind||'其他来源';(groups[k]=groups[k]||[]).push([s,v,m])});
   const groupHtml=Object.entries(groups).map(([k,list])=>`<h3 class="srcGroup">${esc(k)} <small>${list.length} 个</small></h3>`+list.map(([s,v,m])=>`<div class="source"><a target="_blank" rel="noopener noreferrer" href="${esc(m.url||'#')}">${esc(s)}</a>${m.region?` <span class="srcTag">${esc(m.region)}</span>`:''} · ${v.error?'<span class="err">采集失败</span>':v.count+' 条'}<small>上次成功：${stamp(v.success)} ${esc(v.error||'')}</small></div>`).join('')).join('');
-  show(`<h2>数据来源与更新</h2><div class="srcnote">共 <b>${Object.keys(src).length}</b> 个采集源，每 5 分钟检查一次（厂商目录及历史专利每日检查）。中文产业源包括好的牙、口腔文化网、中华口腔医学会、山东沪鸽；国际源包括 Dental Tribune、Dental Asia、AO 骨整合学会等；来源异常时保留上次成功数据。当前为${online?'实时接口':'内置静态快照'}模式。</div><button class="action" onclick="this.closest('dialog').close();refresh(true)">↻　立即检查更新</button>${groupHtml}<div class="srcnote">另收录 <b>${sites.length}</b> 个口腔产业链站点（上游材料 / 中游渠道 / 下游诊所 / 媒体 / 学术期刊与数据库 / 监管展会），可在「产业链站点」页面直达；封面按热度评分随每 5 分钟采集自动更新。</div><p>热点按发布日期与主题匹配度排序，不代表阅读量。部分英文标题为中文编译，原文见详情。主题配图来自 Dental Tribune 和 Ivoclar，仅作示意。</p>`);
+  show(`<h2>数据来源与更新</h2><div class="srcnote">共 <b>${Object.keys(src).length}</b> 个采集源，每 30 分钟检查一次（厂商目录及历史专利每日检查）。中文产业源包括好的牙、口腔文化网、中华口腔医学会、山东沪鸽；国际源包括 Dental Tribune、Dental Asia、AO 骨整合学会等；来源异常时保留上次成功数据。当前为${online?'实时接口':'内置静态快照'}模式。</div><button class="action" onclick="this.closest('dialog').close();refresh(true)">↻　立即检查更新</button>${groupHtml}<div class="srcnote">另收录 <b>${sites.length}</b> 个口腔产业链站点（上游材料 / 中游渠道 / 下游诊所 / 媒体 / 学术期刊与数据库 / 监管展会），可在「产业链站点」页面直达；封面按热度评分随每 30 分钟采集自动更新。</div><p>热点按发布日期与主题匹配度排序，不代表阅读量。部分英文标题为中文编译，原文见详情。主题配图来自 Dental Tribune 和 Ivoclar，仅作示意。</p>`);
 }
 function renderSites(){
   const count=c=>c==='全部'?sites.length:sites.filter(s=>s.cat===c).length;
@@ -393,7 +393,7 @@ function setBusy(on){
   busy=on;$('#refreshBtn').disabled=on;
   $('#refreshBtn').innerHTML=on?'↻<span class="bLong">　正在更新…</span><span class="bShort"> 更新中</span>':'↻<span class="bLong">　立即刷新</span><span class="bShort"> 刷新</span>';
   $('.uLive').className='uLive'+(on?' busy':online?'':' off');
-  $('#uMode').textContent=on?'正在更新…':(online?'实时接口 · 每 5 分钟':'本地快照');
+  $('#uMode').textContent=on?'正在更新…':(online?'实时接口 · 每 30 分钟':'本地快照');
   $('#uCountdown').textContent=on?'更新中':fmt(Math.max(0,nextAt-Date.now()));
 }
 function render(d,isOnline){
@@ -404,7 +404,7 @@ function render(d,isOnline){
   let bad=Object.values(src).some(x=>x.error)||(isOnline&&Date.now()-Date.parse(d.time)>420000);
   $('#sync').className=bad||!isOnline?'bad':'tick';
   $('#sync').textContent=isOnline
-    ?(isMob()?`${bad?'同步异常':'每 5 分钟更新'} · 检查 ${d.time?.slice(11,19)||'—'}`:`${bad?'同步异常':'每 5 分钟自动更新'}　·　上次检查 ${d.time?.slice(11,19)||'—'}`)
+    ?(isMob()?`${bad?'同步异常':'每 30 分钟更新'} · 检查 ${d.time?.slice(11,19)||'—'}`:`${bad?'同步异常':'每 30 分钟自动更新'}　·　上次检查 ${d.time?.slice(11,19)||'—'}`)
     :(isMob()?`本地快照 · ${d.time?.slice(11,16)||'—'}`:`本地快照 · 设置数据源后可实时更新　·　数据时间 ${d.time?.slice(0,16).replace('T',' ')||'—'}`);
   $('#uTotal').textContent=rows.length;
   $('#uTime').textContent=isOnline
@@ -476,10 +476,10 @@ async function refresh(manual){
     if(added>0)toast(`<b>✓ 更新完成</b><br>本次新增 <b>${added}</b> 条资讯${backend>added?`（服务端本轮采集 ${backend} 条）`:''}，共 ${rows.length} 条。新增条目已标 <b>NEW</b>。${failTip}`);
     else if(manual)toast(mode==='inline'
       ? `<b>✓ 已是最新</b><br>刚刚实时检查了全部数据源，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`
-      : `<b>✓ 已是最新</b><br>5 分钟内已自动采集，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`);
+      : `<b>✓ 已是最新</b><br>30 分钟内已自动采集，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`);
   }else{
     pushLog('本地快照已检查（未配置线上接口）');
-    if(manual)toast('<b>当前为本地快照</b><br>点「⚙ 数据源设置」填入已部署的 /api/feed 地址，即可每 5 分钟联网更新。');
+    if(manual)toast('<b>当前为本地快照</b><br>点「⚙ 数据源设置」填入已部署的 /api/feed 地址，即可每 30 分钟联网更新。');
   }
 }
 /* 每秒推进倒计时，到点自动触发更新 */
@@ -536,6 +536,6 @@ pushLog('页面已加载 · 内置 '+rows.length+' 条快照');
 backTopState();
 tickUptime();
 refresh(false);                 // 启动即拉取一次实时数据
-setInterval(tick,1000);         // 倒计时 + 每 5 分钟自动更新
+setInterval(tick,1000);         // 倒计时 + 每 30 分钟自动更新
 setInterval(tickUptime,1000);   // 页脚稳定运行时长每秒刷新
 setInterval(()=>{if(view==='feed')hero(slide+1)},7000);

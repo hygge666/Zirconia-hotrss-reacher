@@ -1,12 +1,10 @@
-name: 每 5 分钟采集并发布最新快照
+name: 每 30 分钟采集并发布最新快照
 
-# 为什么是「常驻循环」而不是只写 cron */5：
-#   GitHub 的 schedule 对 */5 高频 cron 经常延迟或跳过（实测会出现 30 分钟~数小时空档）。
-#   因此本工作流用一个最长约 5.5 小时的 job，在内部严格按整 5 分钟循环执行「增量采集 → 单提交强制推送 snapshot 分支」；
-#   外层 schedule 每 ~1.5 小时拉起一次，配合 concurrency(cancel-in-progress) 自动取消旧 job 实现无缝衔接。
-#   任何一次延迟/漏触发都有上一个仍在运行的 job 兜底，站点数据因此保持每 5 分钟真实更新。
-#   Vercel 后端 /api/feed 直接读取 snapshot 分支原始 JSON，/api/update 仍保留实时采集兜底。
-#   仓库已设为公开，标准 runner 分钟数免费不限量。
+# 采集节奏：每 30 分钟一轮（整点与半点对齐），单 job 运行约 5.5 小时，结束时通过 workflow_dispatch 自续期下一个 job。
+# 为什么不用 cron */5：GitHub 的 schedule 高频 cron 经常延迟甚至跳过（实测出现 3 小时无一次定时 run）。
+# 每次采集结果以单提交强制推送到 snapshot 分支（同时附带禁用部署的 vercel.json），不会触发 Vercel 重新部署或失败邮件。
+# Vercel 后端 /api/feed 读取 snapshot 分支最新快照；/api/update 保留实时采集兜底（手动点击 / 页面打开时按需触发）。
+# 公开仓库标准 runner 分钟数免费不限量。
 on:
   schedule:
     - cron: '15 0,3,6,9,12,15,18,21 * * *'
@@ -44,9 +42,9 @@ jobs:
       - name: 安装依赖
         run: pip install --quiet requests beautifulsoup4
 
-      - name: 每 5 分钟循环采集并推送 snapshot 分支
+      - name: 每 30 分钟循环采集并推送 snapshot 分支
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LOOP_MINUTES: ${{ inputs.loop_minutes || '330' }}
-          REFRESH_INTERVAL: '300'
+          REFRESH_INTERVAL: '1800'
         run: python -u scripts/loop_refresh.py

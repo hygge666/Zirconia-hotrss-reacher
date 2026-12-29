@@ -5,9 +5,9 @@ Vercel 新版 Python 运行时按 WSGI/ASGI 应用识别入口（app.py 导出 a
 因此后端为单个 Flask 应用，静态站点（index.html / app.js / assets 等）放在 public/。
 
 数据流（解决 Serverless 无持久化导致「更新是假的」问题）：
-  1. GitHub Actions 每 5 分钟运行采集脚本，把最新快照提交到仓库的 snapshot 分支（单提交，不触发重新部署）；
+  1. GitHub Actions 每 30 分钟运行采集脚本，把最新快照提交到仓库的 snapshot 分支（单提交，不触发重新部署）；
   2. /api/feed 优先读取 snapshot 分支的原始 JSON（跨实例全局一致），失败时回退到实例内存 / 内置快照；
-  3. /api/update（「立即刷新」按钮与 5 分钟自动轮询）在快照足够新时直接返回，
+  3. /api/update（「立即刷新」按钮与 30 分钟自动轮询）在快照足够新时直接返回，
      否则在当前实例内实时采集一次（基于最新快照增量合并）并把最新数据直接返回给前端。
 """
 import os
@@ -32,7 +32,7 @@ SNAPSHOT_BRANCH = os.getenv('SNAPSHOT_BRANCH', 'snapshot')
 RAW_URL = 'https://raw.githubusercontent.com/%s/%s/data/snapshot.json' % (REPO, SNAPSHOT_BRANCH)
 REMOTE_TTL = 6          # 秒：同一实例内对远端快照的短缓存
 MANUAL_MAX_AGE = 45     # 秒：手动点「立即刷新」时，快照超过该秒数才重新采集
-AUTO_MAX_AGE = 240      # 秒：页面自动轮询时，快照超过该秒数才重新采集
+AUTO_MAX_AGE = 1500     # 秒：页面自动轮询时，快照超过该秒数才重新采集（30 分钟采集节奏下的兜底）
 
 
 def json_response(payload, code=200, cors=False):
@@ -144,7 +144,7 @@ def feed():
         data = collector.snapshot()
     resp = json_response(data, cors=True)
     # 允许 Vercel 边缘节点短暂缓存（15 秒），国内访问更快更稳；
-    # 数据本身由 Actions 每 5 分钟更新，15 秒的缓存不影响时效。
+    # 数据本身由 Actions 每 30 分钟更新，15 秒的缓存不影响时效。
     resp.headers['Cache-Control'] = 'public, max-age=0, s-maxage=15, stale-while-revalidate=60'
     resp.headers['CDN-Cache-Control'] = 'max-age=15, stale-while-revalidate=60'
     return resp
