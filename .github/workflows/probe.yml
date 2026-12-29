@@ -1,6 +1,5 @@
-
 name: probe-live
-on: workflow_dispatch:
+on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -9,33 +8,18 @@ jobs:
       - name: probe endpoints
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           echo "== health =="
           curl -sS --max-time 30 -w "\nHTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/health" | head -c 800
           echo
           echo "== feed (1st) =="
-          curl -sS --max-time 100 -w "\nHTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/feed?probe=1" -o /tmp/feed.json; echo "curl exit $?"
-          python3 - <<'PY'
-import json
-try:
-    d=json.load(open('/tmp/feed.json',encoding='utf-8'))
-    print('FEED time=',d.get('time'),'items=',len(d.get('items',{})),'sources=',len(d.get('sources',{})))
-except Exception as e:
-    print('FEED parse err',e, open('/tmp/feed.json',encoding='utf-8',errors='replace').read()[:200])
-PY
+          curl -sS --max-time 100 -o /tmp/feed.json -w "HTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/feed?probe=1"
+          python3 -c "import json;d=json.load(open('/tmp/feed.json',encoding='utf-8'));print('FEED time=',d.get('time'),'items=',len(d.get('items',{})),'sources=',len(d.get('sources',{})))" || head -c 200 /tmp/feed.json
           echo "== update =="
-          curl -sS --max-time 100 -w "\nHTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/update?probe=1" | head -c 600
+          curl -sS --max-time 100 -w "\nHTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/update?probe=1" | head -c 700
           echo
           echo "== feed (after update) =="
           curl -sS --max-time 100 -o /tmp/feed2.json -w "HTTP %{http_code} in %{time_total}s\n" "${SITE_URL%/}/api/feed?probe=2"
-          python3 - <<'PY'
-import json
-try:
-    d=json.load(open('/tmp/feed2.json',encoding='utf-8'))
-    print('FEED2 time=',d.get('time'),'items=',len(d.get('items',{})),'sources=',len(d.get('sources',{})))
-except Exception as e:
-    print('FEED2 parse err',e)
-PY
-          echo "== index.html head =="
-          curl -sS --max-time 30 "${SITE_URL%/}/" | grep -oE "data\.js[^\"']*|app\.js[^\"']*" | head -5
+          python3 -c "import json;d=json.load(open('/tmp/feed2.json',encoding='utf-8'));print('FEED2 time=',d.get('time'),'items=',len(d.get('items',{})),'sources=',len(d.get('sources',{})))" || head -c 200 /tmp/feed2.json
+          echo "== index refs =="
+          curl -sS --max-time 30 "${SITE_URL%/}/" | grep -oE "data\.js[^\"']*|app\.js[^\"']*|app\.css[^\"']*" | head -6
