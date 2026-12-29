@@ -1,12 +1,16 @@
 name: 每 5 分钟采集并发布最新快照
 
-# 说明：Vercel Serverless 函数没有持久磁盘，且 Hobby 单次函数最长 60 秒，
-# 因此把「真实采集」放到 Actions 里执行，并把结果提交到 snapshot 分支（单提交，不触发重新部署）。
-# 站点后端 /api/feed 会直接读取 snapshot 分支的最新快照；/api/update 也会在需要时实时采集兜底。
-# 公开仓库标准 runner 分钟数免费不限量。
+# 为什么是「常驻循环」而不是只写 cron */5：
+#   GitHub 的 schedule 对 */5 高频 cron 经常延迟或跳过（实测会出现 30 分钟~数小时空档）。
+#   因此本工作流用一个最长约 5.5 小时的 job，在内部严格按整 5 分钟循环执行「增量采集 → 单提交强制推送 snapshot 分支」；
+#   外层 schedule 每 ~1.5 小时拉起一次，配合 concurrency(cancel-in-progress) 自动取消旧 job 实现无缝衔接。
+#   任何一次延迟/漏触发都有上一个仍在运行的 job 兜底，站点数据因此保持每 5 分钟真实更新。
+#   Vercel 后端 /api/feed 直接读取 snapshot 分支原始 JSON，/api/update 仍保留实时采集兜底。
+#   仓库已设为公开，标准 runner 分钟数免费不限量。
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '15 0,3,6,9,12,15,18,21 * * *'
+    - cron: '45 1,4,7,10,13,16,19,22 * * *'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +23,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 350
     steps:
       - name: 检出主分支
         uses: actions/checkout@v4
@@ -34,31 +38,8 @@ jobs:
       - name: 安装依赖
         run: pip install --quiet requests beautifulsoup4
 
-      - name: 读取线上最新快照作为基线
-        run: |
-          git fetch --depth=1 origin snapshot || true
-          if git show-ref --verify --quiet refs/remotes/origin/snapshot; then
-            git show origin/snapshot:data/snapshot.json > data/snapshot.json
-            echo "基线来自 snapshot 分支"
-          else
-            echo "基线来自 main 分支内置快照"
-          fi
-
-      - name: 执行增量采集
-        run: python scripts/actions_refresh.py
-
-      - name: 提交快照到 snapshot 分支
-        run: |
-          set -e
-          SUMMARY="$(python -c "import json;d=json.load(open('data/snapshot.json',encoding='utf8'));print(str(len(d['items']))+' 条 · '+d['time'])")"
-          git config user.name "ciyanshe-bot"
-          git config user.email "ciyanshe-bot@users.noreply.github.com"
-          git worktree add --detach /tmp/snap-export
-          cd /tmp/snap-export
-          git checkout --orphan snapshot-next
-          git rm -rf --quiet . || true
-          mkdir -p data
-          cp "$GITHUB_WORKSPACE/data/snapshot.json" data/snapshot.json
-          git add -f data/snapshot.json
-          git commit --quiet -m "chore(snapshot): $SUMMARY"
-          git push --force origin HEAD:refs/heads/snapshot
+      - name: 每 5 分钟循环采集并推送 snapshot 分支
+        env:
+          LOOP_MINUTES: '330'
+          REFRESH_INTERVAL: '300'
+        run: python -u scripts/loop_refresh.py

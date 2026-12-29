@@ -8,11 +8,12 @@ jobs:
     steps:
       - name: probe
         run: |
-          set -x
-          echo "== index"; curl -sS -m 30 -o /dev/null -w "HTTP %{http_code} time %{time_total}s\n" https://zirconia-hotrss-reacher.vercel.app/ || true
-          echo "== health"; curl -sS -m 60 -w "\nHTTP %{http_code} time %{time_total}s\n" "https://zirconia-hotrss-reacher.vercel.app/api/health?x=$RANDOM" || true
-          echo "== feed"; curl -sS -m 60 "https://zirconia-hotrss-reacher.vercel.app/api/feed?x=$RANDOM" -o /tmp/feed.json -w "HTTP %{http_code} time %{time_total}s size %{size_download}\n" || true
+          SITE=https://zirconia-hotrss-reacher.vercel.app
+          echo "== index"; curl -sS -m 30 -o /dev/null -w "HTTP %{http_code} time %{time_total}s\n" $SITE/ || true
+          echo "== health"; curl -sS -m 60 -w "\nHTTP %{http_code} time %{time_total}s\n" "$SITE/api/health?x=$RANDOM" || true
+          echo "== feed"; curl -sS -m 60 -D /tmp/feed.h "$SITE/api/feed" -o /tmp/feed.json -w "HTTP %{http_code} time %{time_total}s size %{size_download}\n" || true
+          grep -iE "cache-control|cdn-cache|age:|x-vercel" /tmp/feed.h || true
           python -c "import json;d=json.load(open('/tmp/feed.json'));print('FEED',d.get('time'),len(d.get('items',{})),len(d.get('sources',{})))" || true
-          echo "== update"; curl -sS -m 90 "https://zirconia-hotrss-reacher.vercel.app/api/update?manual=1&x=$RANDOM" -o /tmp/up.json -w "HTTP %{http_code} time %{time_total}s size %{size_download}\n" || true
+          echo "== update"; curl -sS -m 90 "$SITE/api/update?manual=1&x=$RANDOM" -o /tmp/up.json -w "HTTP %{http_code} time %{time_total}s size %{size_download}\n" || true
           python -c "import json;d=json.load(open('/tmp/up.json'));d.pop('data',None);print('UPDATE',json.dumps(d,ensure_ascii=False))" || true
-          echo "== headers"; curl -sSI -m 30 https://zirconia-hotrss-reacher.vercel.app/api/health | head -20 || true
+          echo "== appjs"; curl -sS -m 30 "$SITE/app.js?v=20261229b" | grep -o "接口连接暂时失败[^\"']*" | head -2 || true

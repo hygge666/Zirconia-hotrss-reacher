@@ -29,8 +29,9 @@ npm i -g vercel && vercel --prod
 **无需配置任何 Vercel 环境变量即可实现真实更新：**
 
 - **数据持久化 = GitHub 仓库的 `snapshot` 分支**。Serverless 实例没有持久磁盘，且每次冷启动都读打包时的旧快照，这正是旧版「自动更新是假的、数据仍是部署前缓存」的根因；现在所有采集结果写入 `snapshot` 分支，函数每次按需读取，不再依赖实例内存或 Upstash Redis（如已配置 Redis 仍兼容）。
-- **每 5 分钟自动采集 = `.github/workflows/refresh.yml`**：检出 `snapshot` 分支最新快照作为基线 → 安装依赖 → 运行 `scripts/actions_refresh.py` 真实采集 → 以单提交强制推回 `snapshot` 分支。公开仓库 Actions 分钟数免费不限量，无需任何 Secrets。
-- **立即刷新 = `/api/update` 内联采集**：前端点击或每 5 分钟轮询时，若最新快照已超过阈值，就在 Vercel 函数内（约 14 秒，60 秒上限内）直接抓取并合并，把最新数据随响应返回前端立即渲染；即使 Actions 定时未触发，页面打开期间也会每 5 分钟真正更新。
+- **每 5 分钟自动采集 = `.github/workflows/refresh.yml` + `scripts/loop_refresh.py`**：GitHub 的 `schedule */5` 高频 cron 经常延迟甚至跳过（实测会出现 30 分钟到数小时空档），所以改为**常驻循环 job**：job 启动后严格按整 5 分钟对齐，循环执行「读取 `snapshot` 分支最新快照为基线 → `collector` 真实增量采集 → 以单提交强制推回 `snapshot` 分支」，单个 job 运行约 5.5 小时；外层 schedule 每 ~1.5 小时拉起一次新 job，并通过 `concurrency(cancel-in-progress)` 自动取消旧 job 无缝衔接，任意一次定时延迟/漏触发都有上一个仍在运行的 job 兜底。公开仓库 Actions 分钟数免费不限量，无需任何 Secrets。
+- **立即刷新 = `/api/update` 内联采集**：前端点击或每 5 分钟轮询时，若最新快照已超过阈值，就在 Vercel 函数内（约 4–15 秒，60 秒上限内）直接抓取并合并，把最新数据随响应返回前端立即渲染；即使 Actions 尚未推送，页面打开期间也会每 5 分钟真正更新。
+- **前端容错**：`refresh()` 带超时与重试（更新接口 15s/24s，只读接口 10s×2），任一接口不可用时保留当前已渲染数据、20 秒后自动重试并如实提示，不再长时间卡在「更新中」或误清空为旧快照；`/api/feed` 允许 Vercel 边缘节点缓存 15 秒，国内访问更快更稳。
 - **前端 + 页脚**：顶部状态条显示「上次检查」时间；页脚显示「本站已稳定运行 X 天 X 小时 X 分 X 秒」（自 2026-12-28 14:30 起算，每秒刷新）。
 
 可选环境变量（均非必需）：`GITHUB_REPO` / `SNAPSHOT_BRANCH` 可覆盖默认仓库与分支名；`CRON_SECRET` 用于保护 `/api/cron`。
@@ -65,7 +66,7 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 | 机制 | 适用 | 说明 |
 | --- | --- | --- |
-| **GitHub Actions 定时采集** | 所有部署 | `.github/workflows/refresh.yml` 每 5 分钟真实采集并推送 `snapshot` 分支；`/api/feed` 始终读取该分支最新快照 |
+| **GitHub Actions 常驻循环采集** | 所有部署 | `.github/workflows/refresh.yml` 启动约 5.5 小时的长 job，内部每 5 分钟真实采集并推送 `snapshot` 分支；`/api/feed` 始终读取该分支最新快照 |
 | **前端倒计时主动刷新** | 所有部署 | `app.js` 的 `tick()` 每秒推进，到点调用 `refresh()` → `/api/update`（快照超过 240 秒即实时采集并直接返回最新数据） |
 | **↻ 立即刷新（手动）** | 所有部署 | 调用 `/api/update?manual=1`：快照超过 45 秒即实时采集全部 27 个活跃源（约 14 秒），返回新增条数与最新快照，前端立即渲染 |
 | Vercel 原生 Cron | Pro / Enterprise | 把 `vercel.pro.json` 复制覆盖 `vercel.json`，即每 5 分钟调用 `/api/cron`（内联采集；持久化仍由 snapshot 分支承担） |
@@ -195,8 +196,9 @@ app.py              # Vercel Flask 单入口：/api/feed、/api/update、/api/cr
 vercel.json         # 部署配置（app.py 入口、maxDuration 60、excludeFiles）
 vercel.pro.json     # Pro 计划：追加每 5 分钟 Cron
 requirements.txt    # Python 依赖（requests / beautifulsoup4 / flask）
-.github/workflows/refresh.yml  # 每 5 分钟真实采集并推送 snapshot 分支（公开仓库免费不限量）
-scripts/actions_refresh.py     # Actions 采集脚本（以 snapshot 分支为基线增量合并）
+.github/workflows/refresh.yml  # 常驻循环 job：每 5 分钟真实采集并推送 snapshot 分支（公开仓库免费不限量）
+scripts/loop_refresh.py        # 循环采集核心：按整 5 分钟对齐，增量采集 + commit-tree 单提交推送 snapshot
+scripts/actions_refresh.py     # 单次 Actions 采集脚本（以 snapshot 分支为基线增量合并，可手动运行）
 scripts/refresh_snapshot.py    # 本地重建静态快照
 scripts/backfill_dates.py      # 回填来源日期（补抓缺失日期的详情页发布日期）
 ```

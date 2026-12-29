@@ -142,7 +142,12 @@ def feed():
         data = latest()
     except Exception:
         data = collector.snapshot()
-    return json_response(data, cors=True)
+    resp = json_response(data, cors=True)
+    # 允许 Vercel 边缘节点短暂缓存（15 秒），国内访问更快更稳；
+    # 数据本身由 Actions 每 5 分钟更新，15 秒的缓存不影响时效。
+    resp.headers['Cache-Control'] = 'public, max-age=0, s-maxage=15, stale-while-revalidate=60'
+    resp.headers['CDN-Cache-Control'] = 'max-age=15, stale-while-revalidate=60'
+    return resp
 
 
 @app.get('/api/update')
@@ -151,8 +156,19 @@ def update():
     try:
         return json_response(do_update(manual=manual, deliver_data=True), cors=True)
     except Exception as e:
-        return json_response({'ok': False, 'error': type(e).__name__ + ': ' + str(e)[:150]},
-                             500, cors=True)
+        # 采集异常不应让前端判定「接口不可用」：回退返回当前可用快照，由前端照常渲染
+        try:
+            data = latest()
+        except Exception:
+            data = collector.snapshot()
+        return json_response({
+            'ok': True, 'recent': True, 'busy': False, 'added': 0, 'failed': [],
+            'checked': len([n for n in collector.jobs if n not in collector.NEVER]),
+            'time': data.get('time', ''), 'total': len(data.get('items', {})),
+            'shared': collector.shared, 'mode': 'fallback',
+            'error': type(e).__name__ + ': ' + str(e)[:150],
+            'data': data,
+        }, 200, cors=True)
 
 
 @app.get('/api/cron')

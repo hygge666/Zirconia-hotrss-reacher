@@ -8,7 +8,15 @@
   },
   "headers": [
     {
-      "source": "/api/(.*)",
+      "source": "/api/update",
+      "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0" }]
+    },
+    {
+      "source": "/api/cron",
+      "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0" }]
+    },
+    {
+      "source": "/api/health",
       "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0" }]
     },
     {

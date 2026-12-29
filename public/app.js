@@ -418,32 +418,54 @@ function render(d,isOnline){
 }
 
 /* ---------------- 核心：一次完整的信息更新 ---------------- */
+let syncFail=false;
+function fetchT(url,ms){
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),ms);
+  return fetch(url,{cache:'no-store',signal:ctl.signal}).finally(()=>clearTimeout(tm));
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function refresh(manual){
   if(busy)return;
   setBusy(true);lastLoad=Date.now();
   const ep=endpoints(),prev=new Set(rows.map(x=>x.url));
-  let result=null,d=null,ok=false;
-  if(ep.feed){
-    try{
-      // ① 触发服务端检查 / 实时采集：服务端会在数据过期时真正抓取一次，并把最新快照随响应带回
-      let u=await fetch(ep.update+'?t='+Date.now()+(manual?'&manual=1':''),{cache:'no-store'});
-      if(u.ok)result=await u.json();
-      // ② 优先直接渲染更新接口带回的最新数据；没有时再拉取 /api/feed
-      d=result&&result.ok&&result.data&&result.data.items&&Object.keys(result.data.items).length?result.data:null;
-      if(!d){
-        let r=await fetch(ep.feed+'?t='+Date.now(),{cache:'no-store'});
-        if(!r.ok)throw 0;
-        d=await r.json();
+  let result=null,d=null,ok=false,err='';
+  try{
+    if(ep.feed){
+      // ① 先请求更新接口：快照新鲜时约 0.5 秒返回；过期时服务端会实时采集后再返回（约 4~20 秒）
+      for(let i=0;i<2&&!ok;i++){
+        try{
+          const u=await fetchT(ep.update+'?r='+Date.now().toString(36)+Math.random().toString(36).slice(2)+(manual?'&manual=1':''),i?24000:15000);
+          if(u.ok){
+            result=await u.json();
+            d=result&&result.ok&&result.data&&result.data.items&&Object.keys(result.data.items).length?result.data:null;
+            if(d){render(d,true);ok=true;break;}
+          }
+        }catch(e){err=e&&e.name==='AbortError'?'timeout':(e&&e.message||'network');}
       }
-      if(d&&d.items&&Object.keys(d.items).length){render(d,true);ok=true}
-    }catch(e){}
-  }
-  if(!ok){render(window.__SNAPSHOT__||{items:{},sources:{},time:''},false);nextAt=Date.now()+CYCLE}
-  else nextAt=Date.now()+CYCLE;
+      // ② 更新接口不可用时，回退到只读聚合接口（边缘缓存 15 秒，通常 0.3 秒返回最新快照）
+      for(let i=0;i<2&&!ok;i++){
+        try{
+          const r=await fetchT(ep.feed,10000);
+          if(r.ok){d=await r.json();if(d&&d.items&&Object.keys(d.items).length){render(d,true);ok=true;break;}}
+        }catch(e){err=e&&e.name==='AbortError'?'timeout':(e&&e.message||'network');}
+        if(i===0)await sleep(1200);
+      }
+    }
+  }catch(e){err=e&&e.message||'network'}
   const added=ok?rows.filter(x=>!prev.has(x.url)).length:0;
   const backend=result?.added??0;
   lastAdded=added;$('#uAdded').textContent=added;
+  if(ok){syncFail=false;nextAt=Date.now()+CYCLE}
+  else if(ep.feed){syncFail=true;nextAt=Date.now()+20000}   // 接口异常：保留当前已渲染数据，20 秒后自动重试
+  else nextAt=Date.now()+CYCLE;
   setBusy(false);
+  if(syncFail){
+    const sy=$('#sync');if(sy){sy.className='bad';sy.textContent=isMob()?'接口异常 · 自动重试中':'接口连接暂时失败 · 已保留数据，20 秒后自动重试'}
+    $('#uMode').textContent=isMob()?'接口异常 · 重试中':'实时接口 · 连接失败，重试中';
+    pushLog('接口暂时无法连接'+(err?'（'+esc(err)+'）':'')+' · 已保留当前数据 · 20 秒后自动重试');
+    if(manual)toast('<b>接口连接失败</b><br>已保留当前内容，20 秒后自动重试。若持续失败请检查网络或稍后再试。');
+    return;
+  }
   if(ok){
     const fail=(result?.failed||[]).length;
     const mode=result?.mode||'';
@@ -454,10 +476,10 @@ async function refresh(manual){
     if(added>0)toast(`<b>✓ 更新完成</b><br>本次新增 <b>${added}</b> 条资讯${backend>added?`（服务端本轮采集 ${backend} 条）`:''}，共 ${rows.length} 条。新增条目已标 <b>NEW</b>。${failTip}`);
     else if(manual)toast(mode==='inline'
       ? `<b>✓ 已是最新</b><br>刚刚实时检查了全部数据源，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`
-      : `<b>✓ 已是最新</b><br>约 1 分钟内已完成采集，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`);
+      : `<b>✓ 已是最新</b><br>5 分钟内已自动采集，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`);
   }else{
-    pushLog('本地快照已检查'+(ep.feed?'（接口连接失败，已回退）':'（未配置线上接口）'));
-    if(manual)toast(ep.feed?'<b>接口连接失败</b><br>已回退到本地快照，请检查部署状态或数据源设置。':'<b>当前为本地快照</b><br>点「⚙ 数据源设置」填入已部署的 /api/feed 地址，即可每 5 分钟联网更新。');
+    pushLog('本地快照已检查（未配置线上接口）');
+    if(manual)toast('<b>当前为本地快照</b><br>点「⚙ 数据源设置」填入已部署的 /api/feed 地址，即可每 5 分钟联网更新。');
   }
 }
 /* 每秒推进倒计时，到点自动触发更新 */
@@ -496,7 +518,8 @@ addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
 
 input.oninput=$('#order').onchange=()=>{limit=12;draw()};
 siteInput.oninput=renderSites;
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastLoad>CYCLE)refresh(false)});
+addEventListener('online',()=>{if(Date.now()-lastLoad>15000)refresh(false)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastLoad>60000)refresh(false)});
 render(window.__SNAPSHOT__||{items:{},sources:{},time:''},false);
 if(location.hash==='#sites')sitesPage();
 else if(location.hash==='#compare')comparePage();
