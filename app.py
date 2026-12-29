@@ -95,4 +95,5 @@ def health():
         'total': len(data.get('items', {})),
         'sources': len(data.get('sources', {})),
         'shared': collector.shared,
+        'rev': 'deploy-check-1',
     })
