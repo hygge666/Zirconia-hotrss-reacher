@@ -29,7 +29,7 @@ npm i -g vercel && vercel --prod
 **无需配置任何 Vercel 环境变量即可实现真实更新：**
 
 - **数据持久化 = GitHub 仓库的 `snapshot` 分支**。Serverless 实例没有持久磁盘，且每次冷启动都读打包时的旧快照，这正是旧版「自动更新是假的、数据仍是部署前缓存」的根因；现在所有采集结果写入 `snapshot` 分支，函数每次按需读取，不再依赖实例内存或 Upstash Redis（如已配置 Redis 仍兼容）。
-- **每 5 分钟自动采集 = `.github/workflows/refresh.yml` + `scripts/loop_refresh.py`**：GitHub 的 `schedule */5` 高频 cron 经常延迟甚至跳过（实测会出现 30 分钟到数小时空档），所以改为**常驻循环 job**：job 启动后严格按整 5 分钟对齐，循环执行「读取 `snapshot` 分支最新快照为基线 → `collector` 真实增量采集 → 以单提交强制推回 `snapshot` 分支」，单个 job 运行约 5.5 小时；外层 schedule 每 ~1.5 小时拉起一次新 job，并通过 `concurrency(cancel-in-progress)` 自动取消旧 job 无缝衔接，任意一次定时延迟/漏触发都有上一个仍在运行的 job 兜底。公开仓库 Actions 分钟数免费不限量，无需任何 Secrets。
+- **每 5 分钟自动采集 = `.github/workflows/refresh.yml` + `scripts/loop_refresh.py`**：GitHub 的 `schedule */5` 高频 cron 经常延迟甚至跳过（实测会出现 30 分钟到数小时空档，本仓库曾 3 小时无一次定时 run），所以改为**常驻循环 job + 自续期**：job 启动后严格按整 5 分钟对齐，循环执行「读取 `snapshot` 分支最新快照为基线 → `collector` 真实增量采集 → 以单提交强制推回 `snapshot` 分支」，单个 job 运行约 5.5 小时；job 结束时用 `GITHUB_TOKEN` 调 `workflow_dispatch` 触发下一个 job 无缝接手（`actions: write` 权限），完全不依赖 GitHub 定时器；外层 schedule 仅作额外兜底，`concurrency(cancel-in-progress)` 保证同一时刻只有一个采集 job。公开仓库 Actions 分钟数免费不限量，无需任何 Secrets。
 - **立即刷新 = `/api/update` 内联采集**：前端点击或每 5 分钟轮询时，若最新快照已超过阈值，就在 Vercel 函数内（约 4–15 秒，60 秒上限内）直接抓取并合并，把最新数据随响应返回前端立即渲染；即使 Actions 尚未推送，页面打开期间也会每 5 分钟真正更新。
 - **前端容错**：`refresh()` 带超时与重试（更新接口 15s/24s，只读接口 10s×2），任一接口不可用时保留当前已渲染数据、20 秒后自动重试并如实提示，不再长时间卡在「更新中」或误清空为旧快照；`/api/feed` 允许 Vercel 边缘节点缓存 15 秒，国内访问更快更稳。
 - **前端 + 页脚**：顶部状态条显示「上次检查」时间；页脚显示「本站已稳定运行 X 天 X 小时 X 分 X 秒」（自 2026-12-28 14:30 起算，每秒刷新）。
