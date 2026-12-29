@@ -1,0 +1,22 @@
+name: probe-live
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: probe
+        run: |
+          SITE=https://zirconia-hotrss-reacher.vercel.app
+          echo "== index"; curl -sS -m 30 "$SITE/" -o /tmp/index.html -w "HTTP %{http_code} time %{time_total}s\n"
+          grep -o 'app.js?v=[a-z0-9]*' /tmp/index.html || echo 'NO_VERSION_QUERY'
+          grep -o '距下次 30 分钟采集' /tmp/index.html | head -1 || true
+          echo "== appjs"; curl -sS -m 30 "$SITE/app.js?v=20261229c" -o /tmp/app.js -w "HTTP %{http_code} size %{size_download}\n"
+          python3 -c "s=open('/tmp/app.js',encoding='utf8',errors='replace').read();print('CYCLE_30MIN', 'CYCLE=1800000' in s, 'TEXT_30', '每 30 分钟' in s, 'OLD_5MIN_TEXT', '每 5 分钟' in s, len(s))"
+          echo "== health"; curl -sS -m 60 "$SITE/api/health?x=$RANDOM"; echo
+          echo "== feed1"; curl -sS -m 60 -D /tmp/f1.h "$SITE/api/feed" -o /tmp/f1.json -w "HTTP %{http_code} time %{time_total}s size %{size_download}\n"
+          grep -iE "cache-control|cdn-cache-control|x-vercel-cache|age:" /tmp/f1.h || true
+          python3 -c "import json;d=json.load(open('/tmp/f1.json'));print('FEED',d.get('time'),len(d.get('items',{})),len(d.get('sources',{})))"
+          echo "== update"; curl -sS -m 90 "$SITE/api/update?manual=1&x=$RANDOM" -o /tmp/up.json -w "HTTP %{http_code} time %{time_total}s size %{size_download}\n"
+          python3 -c "import json;d=json.load(open('/tmp/up.json'));d.pop('data',None);print('UPDATE',json.dumps(d,ensure_ascii=False))"
