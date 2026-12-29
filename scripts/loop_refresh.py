@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,6 +72,31 @@ def publish(data):
     return commit[:8]
 
 
+def renew():
+    """当前 job 快结束时用 workflow_dispatch 触发下一个 job，实现 24/7 自续期，不依赖 GitHub 定时器。"""
+    token = os.getenv('GITHUB_TOKEN')
+    repo = os.getenv('GITHUB_REPOSITORY', 'hygge666/Zirconia-hotrss-reacher')
+    if not token:
+        print('    续期跳过：缺少 GITHUB_TOKEN', flush=True)
+        return False
+    try:
+        req = urllib.request.Request(
+            'https://api.github.com/repos/%s/actions/workflows/refresh.yml/dispatches' % repo,
+            data=json.dumps({'ref': 'main'}).encode('utf-8'),
+            method='POST',
+            headers={'Authorization': 'Bearer ' + token,
+                     'Accept': 'application/vnd.github+json',
+                     'Content-Type': 'application/json',
+                     'User-Agent': 'ciyanshe-loop'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            ok = r.status in (200, 204)
+        print('    续期触发下一个 job: %s' % ('成功' if ok else '状态异常'), flush=True)
+        return ok
+    except Exception:
+        print('    续期触发失败: ' + traceback.format_exc()[-400:], flush=True)
+        return False
+
+
 def main():
     deadline = time.time() + LIFETIME
     cycle = 0
@@ -103,6 +129,11 @@ def main():
         print('    下一轮 %s UTC（等待 %.0fs）' % (time.strftime('%H:%M:%S', time.gmtime(nxt)), wait), flush=True)
         time.sleep(wait)
     print('loop done: %d cycles' % cycle, flush=True)
+    # 自续期：最后一个 5 分钟轮次已经对齐执行完，这里触发下一个 5.5 小时 job 无缝接手
+    for attempt in range(3):
+        if renew():
+            break
+        time.sleep(10)
 
 
 if __name__ == '__main__':

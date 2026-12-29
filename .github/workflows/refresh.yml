@@ -12,9 +12,15 @@ on:
     - cron: '15 0,3,6,9,12,15,18,21 * * *'
     - cron: '45 1,4,7,10,13,16,19,22 * * *'
   workflow_dispatch:
+    inputs:
+      loop_minutes:
+        description: '本次 job 循环运行分钟数（默认 330 分钟，约 5.5 小时）'
+        required: false
+        default: '330'
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: ciyanshe-snapshot
@@ -40,6 +46,7 @@ jobs:
 
       - name: 每 5 分钟循环采集并推送 snapshot 分支
         env:
-          LOOP_MINUTES: '330'
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LOOP_MINUTES: ${{ inputs.loop_minutes || '330' }}
           REFRESH_INTERVAL: '300'
         run: python -u scripts/loop_refresh.py
