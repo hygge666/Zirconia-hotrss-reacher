@@ -4,7 +4,7 @@
 
 ## 一句话架构
 
-前端是纯静态文件（无构建步骤），数据既可以来自内置的 `data.js` 快照（`file://` 直接打开），也可以来自 Vercel Python Functions 提供的 `/api/feed`（联网部署时自动切换）；采集器 `collector.py` 聚合 28 个数据源，通过 `/api/cron` 定时或惰性触发，结果写入 Upstash Redis 实现跨实例持久化。
+前端是纯静态文件（无构建步骤），数据既可以来自内置的 `data.js` 快照（`file://` 直接打开），也可以来自 Vercel Python Functions 提供的 `/api/feed`（联网部署时自动切换）。采集器 `collector.py` 聚合 28 个数据源：GitHub Actions 每 5 分钟执行一次真实采集，把最新快照提交到仓库的 **`snapshot` 分支**（单提交、强制推送，不触发 Vercel 重新部署）；Vercel 后端 `/api/feed` 直接读取 `snapshot` 分支的原始 JSON，因此所有实例、所有访客看到的是同一份最新数据；点击「立即刷新」时 `/api/update` 还会在当前实例内基于最新快照实时采集一次并直接返回结果，即使 Actions 未运行也能真正更新。
 
 ## 三种使用方式
 
@@ -24,23 +24,18 @@ npm i -g vercel && vercel --prod
 
 > **Vercel 新版 Python 运行时**（2025 起）按 WSGI/ASGI 单个入口识别 Python 项目，旧式 `api/xxx.py` + `class handler(BaseHTTPRequestHandler)` 会被拒绝并报 `PYTHON_ENTRYPOINT_NOT_FOUND`。因此本项目采用官方推荐结构：后端为单个 Flask 应用 **`app.py`（导出 `app`）**，前端静态文件全部位于 **`public/`**，由 Vercel 的 Flask 框架预设自动托管。
 
-`public/` 下静态文件自动作为站点发布（`/index.html`、`/assets/*`、`/data.js`）；`app.py` 中的路由成为同一个 Serverless Function：`/api/feed`（聚合 JSON，超过 285 秒惰性刷新）、`/api/update`（立即刷新，返回新增条数）、`/api/cron`（定时采集，CRON_SECRET 鉴权）、`/api/health`（健康检查）。依赖由 `requirements.txt` 安装（requests、beautifulsoup4、flask），无需任何构建命令。
+`public/` 下静态文件自动作为站点发布（`/index.html`、`/assets/*`、`/data.js`）；`app.py` 中的路由成为同一个 Serverless Function：`/api/feed`（读取 snapshot 分支最新快照，跨实例一致）、`/api/update`（「立即刷新」：快照过期时实时采集并返回最新数据，`manual=1` 为手动手动阈值 45 秒，自动轮询阈值 240 秒）、`/api/cron`（定时/外部调用入口，CRON_SECRET 鉴权）、`/api/health`（健康检查，返回数据时间、条数与来源）。依赖由 `requirements.txt` 安装（requests、beautifulsoup4、flask），无需任何构建命令。
 
-**建议配置的环境变量**（Vercel → Project Settings → Environment Variables）：
+**无需配置任何 Vercel 环境变量即可实现真实更新：**
 
-| 变量 | 说明 |
-| --- | --- |
-| `UPSTASH_REDIS_REST_URL` | Upstash Redis REST 地址（免费额度足够），用于跨实例持久化采集结果；也兼容 `KV_REST_API_URL` |
-| `UPSTASH_REDIS_REST_TOKEN` | 对应令牌；兼容 `KV_REST_API_TOKEN` |
-| `CRON_SECRET` | 16 位以上随机字符串，Vercel 会以 `Authorization: Bearer <值>` 调用定时任务 |
+- **数据持久化 = GitHub 仓库的 `snapshot` 分支**。Serverless 实例没有持久磁盘，且每次冷启动都读打包时的旧快照，这正是旧版「自动更新是假的、数据仍是部署前缓存」的根因；现在所有采集结果写入 `snapshot` 分支，函数每次按需读取，不再依赖实例内存或 Upstash Redis（如已配置 Redis 仍兼容）。
+- **每 5 分钟自动采集 = `.github/workflows/refresh.yml`**：检出 `snapshot` 分支最新快照作为基线 → 安装依赖 → 运行 `scripts/actions_refresh.py` 真实采集 → 以单提交强制推回 `snapshot` 分支。公开仓库 Actions 分钟数免费不限量，无需任何 Secrets。
+- **立即刷新 = `/api/update` 内联采集**：前端点击或每 5 分钟轮询时，若最新快照已超过阈值，就在 Vercel 函数内（约 14 秒，60 秒上限内）直接抓取并合并，把最新数据随响应返回前端立即渲染；即使 Actions 定时未触发，页面打开期间也会每 5 分钟真正更新。
+- **前端 + 页脚**：顶部状态条显示「上次检查」时间；页脚显示「本站已稳定运行 X 天 X 小时 X 分 X 秒」（自 2026-12-28 14:30 起算，每秒刷新）。
 
-未配置 Redis 时站点仍可运行：以 `data/snapshot.json` 为基线，每次请求 `/api/feed` 若发现数据超过 285 秒则即时采集，但结果只在当前函数实例内存中生效。
+可选环境变量（均非必需）：`GITHUB_REPO` / `SNAPSHOT_BRANCH` 可覆盖默认仓库与分支名；`CRON_SECRET` 用于保护 `/api/cron`。
 
-**若要求部署后严格按 5 分钟稳定更新，需满足两项前提**：
-1. **配置 Upstash Redis**（免费额度足够）：Vercel Serverless 是按需拉起、多实例隔离的，没有共享存储时每次采集结果可能随实例销毁而丢失，导致下次访问看到的仍是旧基线；配置 Redis 后 5 分钟采集结果跨实例持久化。
-2. **选择定时触发方式**：Hobby 计划的原生 Cron 仅支持每天一次（Pro 才支持 `*/5 * * * *`，对应 `vercel.pro.json`）；Hobby 请使用 `.github/workflows/refresh.yml` 每 5 分钟调用 `/api/cron`，或依靠打开页面时前端每 5 分钟的主动采集。两者配合即可实现无人访问时也按 5 分钟更新。
-
-Vercel 函数时长上限：Hobby 默认 300 秒，`vercel.json` 配置的 `maxDuration: 60` 完全覆盖单次约 14 秒的采集耗时。
+Vercel 函数时长上限：`vercel.json` 配置的 `maxDuration: 60` 完全覆盖单次约 14 秒的采集耗时。
 
 ### 3. 本地起服务
 
@@ -66,20 +61,20 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 > **重要区分：每秒只递减倒计时显示，绝不每 5 秒采集数据。** `app.js` 中 `CYCLE=300000`（300 秒 = 5 分钟）控制采集周期，`setInterval(tick,1000)` 只负责每秒更新倒计时文本；服务端 `collector.update()` 默认 `max_age=285` 秒防抖，保证 5 分钟内不会重复采集，到点才真正执行 27 个活跃源的增量采集（本地实测约 14 秒完成）。其中 3 个静态目录源（爱迪特产品目录、Ivoclar 产品页、Europe PMC 历史专利）按日检查，1 个手工专利源不参与实时采集，其余 23 个资讯/论文源严格按 5 分钟采集。
 
-### 四重触发机制
+### 触发机制（真实采集，非缓存刷新）
 
 | 机制 | 适用 | 说明 |
 | --- | --- | --- |
-| **前端倒计时主动刷新** | 所有部署 | `app.js` 的 `tick()` 每秒推进，到点调用 `refresh()` → `/api/update`（真采集）→ `/api/feed`（真渲染） |
-| `/api/feed` 惰性刷新 | 所有部署 | 接口发现数据超过 285 秒即触发一次增量采集（`ensure_fresh`） |
-| Vercel 原生 Cron | Pro / Enterprise | 把 `vercel.pro.json` 复制覆盖 `vercel.json`，即每 5 分钟调用 `/api/cron` |
-| GitHub Actions | Hobby（推荐） | `.github/workflows/refresh.yml` 每 5 分钟调用 `/api/cron`，配置仓库 Secrets：`SITE_URL`、`CRON_SECRET` |
+| **GitHub Actions 定时采集** | 所有部署 | `.github/workflows/refresh.yml` 每 5 分钟真实采集并推送 `snapshot` 分支；`/api/feed` 始终读取该分支最新快照 |
+| **前端倒计时主动刷新** | 所有部署 | `app.js` 的 `tick()` 每秒推进，到点调用 `refresh()` → `/api/update`（快照超过 240 秒即实时采集并直接返回最新数据） |
+| **↻ 立即刷新（手动）** | 所有部署 | 调用 `/api/update?manual=1`：快照超过 45 秒即实时采集全部 27 个活跃源（约 14 秒），返回新增条数与最新快照，前端立即渲染 |
+| Vercel 原生 Cron | Pro / Enterprise | 把 `vercel.pro.json` 复制覆盖 `vercel.json`，即每 5 分钟调用 `/api/cron`（内联采集；持久化仍由 snapshot 分支承担） |
 
-`/api/update` 是公开端点（不需要 `CRON_SECRET`），带 60 秒防抖，返回 `added` / `failed` / `checked` / `time` / `total`；`/api/cron` 保留密钥鉴权，供服务端定时调用。
+`/api/update` 是公开端点（不需要 `CRON_SECRET`），返回 `added` / `failed` / `checked` / `time` / `total` / `mode` / `data`；`mode` 为 `inline`（真实采集）、`recent`（刚采集过）或 `busy`（同实例并发中）。
 
-> 注意：Vercel Hobby 计划的 Cron Jobs 只允许每天一次，因此默认 `vercel.json` 不含 `crons`；Hobby 请用 GitHub Actions 方案。参考：https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing
+> 注意：Vercel Hobby 计划的 Cron Jobs 只允许每天一次，因此默认 `vercel.json` 不含 `crons`，定时采集由 GitHub Actions 承担。参考：https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing
 
-采集内部有防重入设计：285 秒内重复调用自动跳过，分布式 Redis 锁（100 秒租约）避免多实例并发重复采集；单个来源失败保留上次成功数据并在「数据来源」弹窗标注。
+采集内部有防重入设计：同实例内使用互斥锁避免并发重复采集，`recent` 阈值内的请求直接复用刚生成的数据；单个来源失败保留上次成功数据并在「数据来源」弹窗标注。
 
 ## v4 规划与内容升级
 
@@ -179,9 +174,9 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 ### 6. 数据更新结果
 
-最近一次采集时间 **2026-12-28 17:03:19（北京时间）**：快照 **627 条**，28 个采集源（27 个活跃源）。`data/snapshot.json` 与 `data.js` 已同步重建。
+最近一次采集时间 **2026-12-29 10:21:41（北京时间）**：快照 **921 条**，28 个采集源（27 个活跃源）。`data/snapshot.json` 与 `data.js` 已同步重建为最新基线，线上最新快照持续发布在 `snapshot` 分支。
 
-日期覆盖：**627 / 627 条全部为具体某一天（YYYY-MM-DD）**，无「日期未标注」。其中 567 条为来源页真实发布日；60 条为收录日占位（52 条好的牙条目因站点短时限流暂未取到详情页日期、8 条厂商产品目录页本身不标发布日），前端均带「收录」小标签区分，下一轮采集或执行 `python scripts/backfill_dates.py` 会继续自动补抓并升级为真实发布日。
+日期覆盖：全部条目均为具体某一天（YYYY-MM-DD），无「日期未标注」；来源页未标注发布日的条目（厂商产品目录页等）按首次收录日期展示并带「收录」小标签，后续抓到真实发布日会自动升级。
 
 > 说明：Google News RSS 在本机代理环境下超时（部署到 Vercel 后通常可用），Dental News 触发站点验证码、Dentistry Today 返回 403；以上失败源均保留上次成功数据并在「数据来源」中标注，不影响其余正常源的实时更新。
 
@@ -194,15 +189,16 @@ public/data.js      # 内置快照（window.__SNAPSHOT__，含 sources / meta / 
 public/zh.js / public/sites.js  # 中文编译标题 / 191 个产业链站点库（含 33 个学术期刊与数据库）
 public/products.js  # 14 个品牌 / 30 款氧化锆竞品参数、短标签、品牌档案、8 类临床场景、7 篇技术洞察、术语表
 public/assets/      # 36 张主题配图（webp）
-data/snapshot.json  # Python 侧基线快照（随函数打包）
-collector.py        # 采集核心：28 源聚合、7 类自动分类、Redis 持久化
-app.py              # Vercel Flask 单入口：/api/feed、/api/update、/api/cron、/api/health
+data/snapshot.json  # 随代码打包的基线快照（部署时的兜底数据）
+collector.py        # 采集核心：28 源聚合、7 类自动分类
+app.py              # Vercel Flask 单入口：/api/feed、/api/update、/api/cron、/api/health（读取 snapshot 分支 + 内联实时采集）
 vercel.json         # 部署配置（app.py 入口、maxDuration 60、excludeFiles）
 vercel.pro.json     # Pro 计划：追加每 5 分钟 Cron
 requirements.txt    # Python 依赖（requests / beautifulsoup4 / flask）
-.github/workflows/refresh.yml  # Hobby 的 5 分钟替代方案
-scripts/refresh_snapshot.py   # 本地重建静态快照
-scripts/backfill_dates.py     # 回填来源日期（补抓住日期的详情页发布日期）
+.github/workflows/refresh.yml  # 每 5 分钟真实采集并推送 snapshot 分支（公开仓库免费不限量）
+scripts/actions_refresh.py     # Actions 采集脚本（以 snapshot 分支为基线增量合并）
+scripts/refresh_snapshot.py    # 本地重建静态快照
+scripts/backfill_dates.py      # 回填来源日期（补抓缺失日期的详情页发布日期）
 ```
 
 ## 说明
