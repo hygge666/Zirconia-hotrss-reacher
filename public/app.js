@@ -4,6 +4,7 @@ const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>(
 const icon=(path,fill='none')=>`<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="${fill}">${path}</svg>`;
 const mark=b=>icon('<path d="M5 4Q5 2 7 2H17Q19 2 19 4V22L12 17 5 22Z"/>',b?'currentColor':'none');
 const CYCLE=300000; // 每 5 分钟
+const SITE_START=new Date('2026-12-28T14:30:00+08:00').getTime(); // 建站时间：2026-12-28 14:30（北京时间）
 const SAVED=99;
 const names=['首页','材料产品','学术论文','专利技术','行业资讯','企业动态','政策监管','展会数据'];
 const catName=c=>c===SAVED?'我的收藏':(names[c]||'资讯');
@@ -424,13 +425,16 @@ async function refresh(manual){
   let result=null,d=null,ok=false;
   if(ep.feed){
     try{
-      // ① 触发服务端增量采集（返回新增条数）
-      let u=await fetch(ep.update+'?t='+Date.now(),{cache:'no-store'});
+      // ① 触发服务端检查 / 实时采集：服务端会在数据过期时真正抓取一次，并把最新快照随响应带回
+      let u=await fetch(ep.update+'?t='+Date.now()+(manual?'&manual=1':''),{cache:'no-store'});
       if(u.ok)result=await u.json();
-      // ② 拉取聚合结果并重新渲染
-      let r=await fetch(ep.feed+'?t='+Date.now(),{cache:'no-store'});
-      if(!r.ok)throw 0;
-      d=await r.json();
+      // ② 优先直接渲染更新接口带回的最新数据；没有时再拉取 /api/feed
+      d=result&&result.ok&&result.data&&result.data.items&&Object.keys(result.data.items).length?result.data:null;
+      if(!d){
+        let r=await fetch(ep.feed+'?t='+Date.now(),{cache:'no-store'});
+        if(!r.ok)throw 0;
+        d=await r.json();
+      }
       if(d&&d.items&&Object.keys(d.items).length){render(d,true);ok=true}
     }catch(e){}
   }
@@ -442,12 +446,15 @@ async function refresh(manual){
   setBusy(false);
   if(ok){
     const fail=(result?.failed||[]).length;
-    pushLog(result?.recent
-      ? `60 秒内已检查过 · 无需重复采集 · 新增 <b>${added}</b> 条`
-      : `检查 ${result?.checked||Object.keys(src).length} 个来源 · 新增 <b>${added}</b> 条${fail?` · ${fail} 源异常`:''}`);
+    const mode=result?.mode||'';
+    pushLog(mode==='inline'
+      ? `实时采集 ${result?.checked||Object.keys(src).length} 个来源 · 快照 ${d.time?.slice(11,19)||'—'} · 新增 <b>${added}</b> 条`
+      : `快照 ${d.time?.slice(11,19)||'—'} · 刚刚已采集过 · 新增 <b>${added}</b> 条`);
     const failTip=fail?`<br>${fail} 个来源采集失败，已保留上次成功数据`:'';
-    if(added>0)toast(`<b>✓ 更新完成</b><br>本次新增 <b>${added}</b> 条资讯${backend?`（服务端采集 ${backend} 条）`:''}，共 ${rows.length} 条。新增条目已标 <b>NEW</b>。${failTip}`);
-    else if(manual)toast(`<b>✓ 已是最新</b><br>已重新检查全部数据源，暂无新增条目。共 ${rows.length} 条，下次自动刷新 5 分钟后。${failTip}`);
+    if(added>0)toast(`<b>✓ 更新完成</b><br>本次新增 <b>${added}</b> 条资讯${backend>added?`（服务端本轮采集 ${backend} 条）`:''}，共 ${rows.length} 条。新增条目已标 <b>NEW</b>。${failTip}`);
+    else if(manual)toast(mode==='inline'
+      ? `<b>✓ 已是最新</b><br>刚刚实时检查了全部数据源，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`
+      : `<b>✓ 已是最新</b><br>约 1 分钟内已完成采集，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`);
   }else{
     pushLog('本地快照已检查'+(ep.feed?'（接口连接失败，已回退）':'（未配置线上接口）'));
     if(manual)toast(ep.feed?'<b>接口连接失败</b><br>已回退到本地快照，请检查部署状态或数据源设置。':'<b>当前为本地快照</b><br>点「⚙ 数据源设置」填入已部署的 /api/feed 地址，即可每 5 分钟联网更新。');
@@ -459,6 +466,16 @@ function tick(){
   if(!busy)$('#uCountdown').textContent=fmt(left);
   if(left<=0&&!busy)refresh(false);
 }
+/* 页脚：本站已稳定运行时长（从 2026-12-28 14:30 建站起算） */
+function uptimeText(){
+  let s=Math.max(0,Math.floor((Date.now()-SITE_START)/1000));
+  const d=Math.floor(s/86400);s-=d*86400;
+  const h=Math.floor(s/3600);s-=h*3600;
+  const m=Math.floor(s/60);s-=m*60;
+  return '本站已稳定运行 '+d+' 天 '+h+' 小时 '+m+' 分 '+s+' 秒';
+}
+function tickUptime(){const el=$('#uptime');if(el)el.textContent=uptimeText()}
+
 /* 悬浮返回顶部：滚动超过 420px 出现，外圈进度环显示阅读进度 */
 function toTop(){scrollTo({top:0,behavior:'smooth'})}
 function backTopState(){
@@ -494,6 +511,8 @@ else if(/^#cat\d+$/.test(location.hash))choose(+location.hash.slice(4));
 setBusy(false);
 pushLog('页面已加载 · 内置 '+rows.length+' 条快照');
 backTopState();
+tickUptime();
 refresh(false);                 // 启动即拉取一次实时数据
 setInterval(tick,1000);         // 倒计时 + 每 5 分钟自动更新
+setInterval(tickUptime,1000);   // 页脚稳定运行时长每秒刷新
 setInterval(()=>{if(view==='feed')hero(slide+1)},7000);

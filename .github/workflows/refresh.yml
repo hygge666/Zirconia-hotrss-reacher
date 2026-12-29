@@ -1,30 +1,64 @@
-name: 每 5 分钟刷新资讯
+name: 每 5 分钟采集并发布最新快照
 
-# Vercel Hobby 的 Cron 仅支持每天一次，用本工作流定时调用 /api/cron 补齐 5 分钟级更新。
-# 需在仓库 Settings → Secrets and variables → Actions 中配置：
-#   SITE_URL    站点地址，如 https://ciyanshe.vercel.app
-#   CRON_SECRET 与 Vercel 环境变量 CRON_SECRET 完全一致的随机字符串
+# 说明：Vercel Serverless 函数没有持久磁盘，且 Hobby 单次函数最长 60 秒，
+# 因此把「真实采集」放到 Actions 里执行，并把结果提交到 snapshot 分支（单提交，不触发重新部署）。
+# 站点后端 /api/feed 会直接读取 snapshot 分支的最新快照；/api/update 也会在需要时实时采集兜底。
+# 公开仓库标准 runner 分钟数免费不限量。
 on:
-  # 公开仓库 Actions 标准 runner 分钟数免费不限量，保持每 5 分钟采集
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
-  group: ciyanshe-refresh
+  group: ciyanshe-snapshot
   cancel-in-progress: true
 
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: 触发增量采集
-        env:
-          SITE_URL: ${{ secrets.SITE_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - name: 检出主分支
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 配置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: pip install --quiet requests beautifulsoup4
+
+      - name: 读取线上最新快照作为基线
         run: |
-          test -n "$SITE_URL" || { echo "缺少 SITE_URL secret"; exit 1; }
-          curl -fsS --max-time 90 \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "${SITE_URL%/}/api/cron"
+          git fetch --depth=1 origin snapshot || true
+          if git show-ref --verify --quiet refs/remotes/origin/snapshot; then
+            git show origin/snapshot:data/snapshot.json > data/snapshot.json
+            echo "基线来自 snapshot 分支"
+          else
+            echo "基线来自 main 分支内置快照"
+          fi
+
+      - name: 执行增量采集
+        run: python scripts/actions_refresh.py
+
+      - name: 提交快照到 snapshot 分支
+        run: |
+          set -e
+          SUMMARY="$(python -c "import json;d=json.load(open('data/snapshot.json',encoding='utf8'));print(str(len(d['items']))+' 条 · '+d['time'])")"
+          git config user.name "ciyanshe-bot"
+          git config user.email "ciyanshe-bot@users.noreply.github.com"
+          git worktree add --detach /tmp/snap-export
+          cd /tmp/snap-export
+          git checkout --orphan snapshot-next
+          git rm -rf --quiet . || true
+          mkdir -p data
+          cp "$GITHUB_WORKSPACE/data/snapshot.json" data/snapshot.json
+          git add -f data/snapshot.json
+          git commit --quiet -m "chore(snapshot): $SUMMARY"
+          git push --force origin HEAD:refs/heads/snapshot

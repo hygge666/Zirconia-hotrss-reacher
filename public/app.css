@@ -385,3 +385,10 @@ body.menuOn{overflow:hidden}
 .source small .dEst{margin-left:4px}
 @media(max-width:820px){.dEst{font-size:9px;margin-left:3px;padding:0 4px}}
 .meta .dEst{margin-left:-4px}
+
+/* 页脚：本站稳定运行时长 */
+footer .uptime{margin-top:10px;display:inline-flex;align-items:center;gap:8px;padding:5px 14px;border-radius:999px;background:#f1efff;color:#5b48d6;font-size:12px;font-weight:600;letter-spacing:.3px}
+footer .uptime:before{content:'';width:7px;height:7px;border-radius:50%;background:#1abe90;box-shadow:0 0 0 3px #d9f5ec;animation:upPulse 2s ease-in-out infinite}
+@keyframes upPulse{0%,100%{opacity:1}50%{opacity:.45}}
+@media(max-width:820px){footer .uptime{font-size:11px;padding:4px 11px;margin-top:8px}}
+@media(prefers-reduced-motion:reduce){footer .uptime:before{animation:none}}

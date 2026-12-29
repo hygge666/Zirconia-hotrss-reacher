@@ -433,14 +433,21 @@ def redis(*args):
     return r.json()['result']
 
 
+_bundled = None
+
+
 def snapshot():
-    try:
-        d = json.loads(STORE.read_text('utf8'))
-    except (OSError, ValueError):
-        d = {'items': {}, 'sources': {}, 'time': ''}
-    d.setdefault('meta', SOURCE_META)
-    d.setdefault('cats', CATS)
-    return d
+    """读取随代码打包的基线快照（部署包内的 data/snapshot.json）。"""
+    global _bundled
+    if _bundled is None:
+        try:
+            d = json.loads(STORE.read_text('utf8'))
+        except (OSError, ValueError):
+            d = {'items': {}, 'sources': {}, 'time': ''}
+        d.setdefault('meta', SOURCE_META)
+        d.setdefault('cats', CATS)
+        _bundled = d
+    return _bundled
 
 
 _state = None
@@ -521,8 +528,12 @@ def merge(old, names):
     return data
 
 
-def update(force=False, max_age=285):
-    """执行一次增量采集；285 秒内重复调用自动跳过（除非 force）。"""
+def update(force=False, max_age=285, base=None):
+    """执行一次增量采集；max_age 秒内重复调用自动跳过（除非 force）。
+
+    base 可由调用方传入更新鲜的基线快照（如 Vercel 从 snapshot 分支读取的最新数据），
+    默认读取本地/实例内已有快照。
+    """
     if not lock.acquire(False):
         return {'busy': True}
     lease = os.urandom(12).hex()
@@ -532,7 +543,9 @@ def update(force=False, max_age=285):
             owned = bool(redis('SET', key + ':lock', lease, 'NX', 'EX', 100))
             if not owned:
                 return {'busy': True}
-        old = read()
+        old = base if base is not None else read()
+        old.setdefault('items', {})
+        old.setdefault('sources', {})
         if not force and old.get('time') and time.time() - ts(old['time']) < max_age:
             return {'recent': True, 'time': old['time']}
         today = now()[:10]
