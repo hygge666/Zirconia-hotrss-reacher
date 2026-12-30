@@ -38,4 +38,12 @@ jobs:
           print('NEW', len(new), Counter(x.get('cat') for _, x in new), flush=True)
           for cat in sorted(set(x.get('cat') for _, x in new)):
               print('NEWCAT', cat, [(x.get('source'), (x.get('title') or '')[:36]) for _, x in new if x.get('cat') == cat][:4], flush=True)
+          import requests
+          for u in ['https://dentalasia.net/feed/', 'https://www.dentalasia.net/feed/',
+                    'https://osseo.org/feed/', 'https://www.osseo.org/feed/']:
+              try:
+                  r = requests.get(u, timeout=12, headers=dict(collector.HEADERS, Accept='application/rss+xml,application/xml;q=0.9,*/*;q=0.8'))
+                  print('ALT', u, r.status_code, len(r.content), r.text[:60].replace('\n', ' '), flush=True)
+              except Exception as e:
+                  print('ALT', u, type(e).__name__, str(e)[:80], flush=True)
           PY

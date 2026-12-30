@@ -190,9 +190,12 @@ def epmc(pat=False, year=None, preprints=False):
     rows = get('https://www.ebi.ac.uk/europepmc/webservices/rest/search',
                query=q + ' sort_date:y', format='json', pageSize=80).json()['resultList']['result']
     for r in rows:
-        if not r.get('title'):
+        title = r.get('title') or ''
+        if not title:
             continue
-        yield item(3 if pat else 2, r['title'],
+        if re.match(r'^\s*(corrigendum|erratum|retraction|comment on|reply to|editorial|expression of concern)', title, re.I):
+            continue
+        yield item(3 if pat else 2, title,
                    'https://europepmc.org/article/' + r['source'] + '/' + r['id'],
                    r.get('journalTitle') or 'Europe PMC',
                    norm_date(r.get('firstPublicationDate', '')) or
@@ -215,9 +218,12 @@ def compact_date(value):
 PATENT_REL = re.compile(
     r'zirconia|zircon|ceramic|porcelain|dental|denture|crown|prosthe|lithium\s+disilicate|'
     r'氧化锆|陶瓷|全瓷|义齿|牙科|口腔|齿科|瓷块|修复体', re.I)
+DENTAL_RE = re.compile(
+    r'dental|dentistry|denture|tooth|teeth|oral|prosthodont|orthodont|'
+    r'牙科|口腔|齿科|义齿|牙齿|牙冠|烤瓷|全瓷|瓷块|修复体', re.I)
 
 
-def gpatents(query, country=None, num=20):
+def gpatents(query, country=None, num=40):
     """Google Patents 最新公开/授权专利（按公开日倒序），补齐专利技术板块的实时来源。"""
     parts = ['q=' + quote(query), 'sort=new', 'num=%d' % num]
     if country:
@@ -232,7 +238,9 @@ def gpatents(query, country=None, num=20):
             if not pn or not title:
                 continue
             assignee = clean_text(p.get('assignee') or '')
-            if not PATENT_REL.search(title + ' ' + assignee):
+            blob = ' '.join([title, assignee, clean_text(p.get('snippet') or '')])
+            # 必须同时命中「陶瓷/氧化锆」与「牙科/口腔」语境，避免混入心脏瓣膜等无关专利
+            if not PATENT_REL.search(blob) or not DENTAL_RE.search(blob):
                 continue
             yield item(3, title,
                        'https://patents.google.com/patent/%s/%s' % (pn, 'zh' if country == 'CN' else 'en'),
@@ -380,6 +388,20 @@ RELEVANT = re.compile(
 INDUSTRY = re.compile(
     r'口腔|牙科|义齿|种植|正畸|瓷块|氧化锆|全瓷|齿科|牙医|牙病|'
     r'dental|dentist|implant|orthodont|prosthodont|zirconia|ceramic', re.I)
+# 板块专属检索的「标题必须命中」关键词，避免 Google News 的 OR 查询混入无关资讯
+BIZ_RE = re.compile(
+    r'融资|收购|并购|投资|战略合作|签约|IPO|上市申请|拟上市|港股|A股|科创板|创业板|北交所|挂牌上市|'
+    r'财报|年报|季报|营收|净利|股权|中标|集团|扩张|建厂|'
+    r'acquisition|acquir|merger|merge|funding|invest|partner|earnings|revenue|profit|appoint|'
+    r'expansion|distribution|joint\s+venture|stake|raises?\b', re.I)
+PROD_RE = re.compile(
+    r'launch|introduc|unveil|new product|new series|new material|new dental|new zirconia|releas|debut|'
+    r'瓷块|新品|推出|上市|亮相|新材料|新设备|新系统|新系列|解决方案|量产|首台|首发|上新|全新', re.I)
+EXPO_NEWS_RE = re.compile(
+    r'展会|展览|口腔展|牙科展|参展|博览会|展位|会议|年会|峰会|论坛|研讨会|大会|'
+    r'congress|symposium|conference|exhibition|trade\s+show|IDS|CDS|AEEDC|DenTech|'
+    r'report|white\s*paper|market\s+size|白皮书|蓝皮书|报告|榜单|市场规模|洞察', re.I)
+PATENT_NEWS_RE = re.compile(r'专利|patent|知识产权', re.I)
 
 
 def gnews(name, term, hl='en-US', gl='US', ceid='US:en', relevant=RELEVANT, cat=None, limit=40):
@@ -437,30 +459,30 @@ jobs = {
     'Google News · 中文口腔产业': lambda: gnews('Google 新闻', '口腔 医疗器械 获批 OR 牙科 融资 OR 口腔 集采 OR 义齿 加工', 'zh-CN', 'CN', 'CN:zh-Hans', INDUSTRY),
     # Google News 主题聚合（材料产品板块专属：新品 / 新材料 / 新设备）
     'Google News · 厂商新品': lambda: gnews('Google News', 'zirconia dental product launch OR new zirconia block OR multilayer zirconia',
-                                        cat=1, relevant=INDUSTRY),
+                                        cat=1, relevant=PROD_RE),
     'Google News · 材料新品发布': lambda: gnews('Google News', 'dental zirconia block launch OR new dental ceramic material OR dental material launch OR new dental product',
-                                          cat=1, relevant=INDUSTRY),
+                                          cat=1, relevant=PROD_RE),
     'Google News · 中文材料上新': lambda: gnews('Google 新闻', '氧化锆 瓷块 新品 OR 牙科 新材料 发布 OR 口腔 材料 上市 OR 全瓷 新品 OR 义齿 新品',
-                                          'zh-CN', 'CN', 'CN:zh-Hans', cat=1, relevant=INDUSTRY),
+                                          'zh-CN', 'CN', 'CN:zh-Hans', cat=1, relevant=PROD_RE),
     # Google News 主题聚合（企业动态板块专属：融资 / 并购 / 合作 / 财报）
     'Google News · 国际企业动态': lambda: gnews('Google News', 'dental company acquisition OR dental partnership OR dental FDA clearance',
-                                          cat=5, relevant=INDUSTRY),
+                                          cat=5, relevant=BIZ_RE),
     'Google News · 企业融资与并购': lambda: gnews('Google News', 'dental acquisition OR dental merger OR dental funding OR dental partnership OR dental earnings',
-                                          cat=5, relevant=INDUSTRY),
+                                          cat=5, relevant=BIZ_RE),
     'Google News · 中文企业动态': lambda: gnews('Google 新闻', '口腔 融资 OR 口腔 并购 OR 牙科 收购 OR 义齿 上市 OR 口腔 财报 OR 口腔 战略合作 OR 口腔 企业',
-                                          'zh-CN', 'CN', 'CN:zh-Hans', cat=5, relevant=INDUSTRY),
+                                          'zh-CN', 'CN', 'CN:zh-Hans', cat=5, relevant=BIZ_RE),
     # Google News 主题聚合（政策监管）
     'Google News · 政策与展会': lambda: gnews('Google News', 'dental regulation OR dental association guideline OR IDS Cologne OR dental market report', relevant=INDUSTRY),
     # Google News 主题聚合（展会数据板块专属：展会 / 会议 / 市场报告）
     'Google News · 展会与会议': lambda: gnews('Google News', 'dental exhibition OR dental trade show OR dental congress OR IDS Cologne OR AEEDC OR dental conference',
-                                        cat=7, relevant=INDUSTRY),
+                                        cat=7, relevant=EXPO_NEWS_RE),
     'Google News · 中文口腔展会': lambda: gnews('Google 新闻', '口腔展 OR 牙科展 OR 口腔 学术年会 OR 口腔 博览会 OR 口腔 论坛',
-                                          'zh-CN', 'CN', 'CN:zh-Hans', cat=7, relevant=INDUSTRY),
+                                          'zh-CN', 'CN', 'CN:zh-Hans', cat=7, relevant=EXPO_NEWS_RE),
     'Google News · 市场报告': lambda: gnews('Google News', 'dental market report OR dental industry report OR dental market size OR dental white paper',
-                                       cat=7, relevant=INDUSTRY),
+                                       cat=7, relevant=EXPO_NEWS_RE),
     # Google News 主题聚合（专利技术板块专属）
     'Google News · 专利动态': lambda: gnews('Google News', 'dental zirconia patent OR dental ceramic patent OR lithium disilicate patent',
-                                       cat=3, relevant=INDUSTRY),
+                                       cat=3, relevant=PATENT_NEWS_RE),
 }
 
 # 来源元数据：用于「数据来源」弹窗展示来源类别、地区与官网入口
