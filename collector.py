@@ -111,10 +111,10 @@ def pub_date(value):
     return norm_date(s)
 
 
-def get(url, **params):
+def get(_url, **params):
     for attempt in range(2):
         try:
-            r = requests.get(url, params=params, timeout=(4, 10), headers=HEADERS)
+            r = requests.get(_url, params=params, timeout=(4, 10), headers=HEADERS)
             if r.status_code not in (502, 503, 504):
                 r.raise_for_status()
                 return r
