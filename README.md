@@ -4,13 +4,13 @@
 
 ## 一句话架构
 
-前端是纯静态文件（无构建步骤），数据既可以来自内置的 `data.js` 快照（`file://` 直接打开），也可以来自 Vercel Python Functions 提供的 `/api/feed`（联网部署时自动切换）。采集器 `collector.py` 聚合 28 个数据源：GitHub Actions 每 30 分钟执行一次真实采集，把最新快照提交到仓库的 **`snapshot` 分支**（单提交、强制推送，且分支内含禁用部署的 `vercel.json`，不会触发 Vercel 重新部署与失败邮件）；Vercel 后端 `/api/feed` 直接读取 `snapshot` 分支的原始 JSON，因此所有实例、所有访客看到的是同一份最新数据；点击「立即刷新」时 `/api/update` 还会在当前实例内基于最新快照实时采集一次并直接返回结果，即使 Actions 未运行也能真正更新。
+前端是纯静态文件（无构建步骤），数据既可以来自内置的 `data.js` 快照（`file://` 直接打开），也可以来自 Vercel Python Functions 提供的 `/api/feed`（联网部署时自动切换）。采集器 `collector.py` 聚合 40 个数据源（7 大板块各有专属实时来源：材料新品、Europe PMC 论文/预印本、Google Patents 最新专利、企业融资并购、政策监管、展会会议与市场报告）：GitHub Actions 每 30 分钟执行一次真实采集，把最新快照提交到仓库的 **`snapshot` 分支**（单提交、强制推送，且分支内含禁用部署的 `vercel.json`，不会触发 Vercel 重新部署与失败邮件）；Vercel 后端 `/api/feed` 直接读取 `snapshot` 分支的原始 JSON，因此所有实例、所有访客看到的是同一份最新数据；点击「立即刷新」时 `/api/update` 还会在当前实例内基于最新快照实时采集一次并直接返回结果，即使 Actions 未运行也能真正更新。
 
 ## 三种使用方式
 
 ### 1. 双击 `index.html`（零部署）
 
-直接用浏览器打开 `public/index.html`：内置 **627 条**真实采集快照（材料产品 / 学术论文 / 专利技术 / 行业资讯 / 企业动态 / 政策监管 / 展会数据）、中文编译标题、36 张主题配图、**191 个产业链站点**与 **30 款主流氧化锆竞品数据**，全部可浏览、搜索、收藏与筛选。此模式下为「本地快照」状态条，联网接口不可达时自动保持离线可用。
+直接用浏览器打开 `public/index.html`：内置 **1252 条**真实采集快照（材料产品 / 学术论文 / 专利技术 / 行业资讯 / 企业动态 / 政策监管 / 展会数据）、中文编译标题、36 张主题配图、**191 个产业链站点**与 **30 款主流氧化锆竞品数据**，全部可浏览、搜索、收藏与筛选。此模式下为「本地快照」状态条，联网接口不可达时自动保持离线可用。
 
 支持 URL 锚点直达：`#sites`（产业链站点）、`#compare`（竞品分析）、`#cmp/decision` / `#cmp/brands` / `#cmp/insights`（竞品分页）、`#cmp=xtcera-3dml,aidite-3dpro,ivoclar-prime`（直达指定产品横向对比）、`#sources`（数据来源弹窗）、`#cat5`（企业动态，1~7 对应各分类）。
 
@@ -60,7 +60,7 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 页面切回前台时若距上次检查超过 30 分钟，会自动补一次刷新。
 
-> **重要区分：每秒只递减倒计时显示，绝不每 5 秒采集数据。** `app.js` 中 `CYCLE=1800000`（1800 秒 = 30 分钟）控制采集周期，`setInterval(tick,1000)` 只负责每秒更新倒计时文本；服务端 `collector.update()` 常驻循环每轮显式 `force=True` 采集一次，到点才真正执行 27 个活跃源的增量采集（本地实测约 14 秒完成）。其中 3 个静态目录源（爱迪特产品目录、Ivoclar 产品页、Europe PMC 历史专利）按日检查，1 个手工专利源不参与实时采集，其余 23 个资讯/论文源严格按 30 分钟采集。
+> **重要区分：每秒只递减倒计时显示，绝不每 5 秒采集数据。** `app.js` 中 `CYCLE=1800000`（1800 秒 = 30 分钟）控制采集周期，`setInterval(tick,1000)` 只负责每秒更新倒计时文本；服务端 `collector.update()` 常驻循环每轮显式 `force=True` 采集一次，到点才真正执行 39 个活跃源的增量采集（实测约 5–15 秒完成）。其中 1 个手工专利源不参与实时采集，其余 39 个来源（含 3 个按日检查的静态目录源）每轮全部重新检查，有新增即写入对应板块。
 
 ### 触发机制（真实采集，非缓存刷新）
 
@@ -68,10 +68,10 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 | --- | --- | --- |
 | **GitHub Actions 常驻循环采集** | 所有部署 | `.github/workflows/refresh.yml` 启动约 5.5 小时的长 job，内部每 30 分钟真实采集并推送 `snapshot` 分支；`/api/feed` 始终读取该分支最新快照 |
 | **前端倒计时主动刷新** | 所有部署 | `app.js` 的 `tick()` 每秒推进，到点调用 `refresh()` → `/api/update`（快照超过 1500 秒即实时采集并直接返回最新数据） |
-| **↻ 立即刷新（手动）** | 所有部署 | 调用 `/api/update?manual=1`：快照超过 45 秒即实时采集全部 27 个活跃源（约 14 秒），返回新增条数与最新快照，前端立即渲染 |
+| **↻ 立即刷新（手动）** | 所有部署 | 调用 `/api/update?manual=1`：快照超过 45 秒即实时采集全部 39 个活跃源（约 5–15 秒），返回新增条数、分板块新增 `byCat` 与最新快照，前端立即渲染 |
 | Vercel 原生 Cron | Pro / Enterprise | 把 `vercel.pro.json` 复制覆盖 `vercel.json`，即每 30 分钟调用 `/api/cron`（内联采集；持久化仍由 snapshot 分支承担） |
 
-`/api/update` 是公开端点（不需要 `CRON_SECRET`），返回 `added` / `failed` / `checked` / `time` / `total` / `mode` / `data`；`mode` 为 `inline`（真实采集）、`recent`（刚采集过）或 `busy`（同实例并发中）。
+`/api/update` 是公开端点（不需要 `CRON_SECRET`），返回 `added` / `byCat` / `failed` / `checked` / `time` / `total` / `mode` / `data`；`mode` 为 `inline`（真实采集）、`recent`（刚采集过）或 `busy`（同实例并发中）。
 
 > 注意：Vercel Hobby 计划的 Cron Jobs 只允许每天一次，因此默认 `vercel.json` 不含 `crons`，定时采集由 GitHub Actions 承担。参考：https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing
 
@@ -175,7 +175,9 @@ python scripts/refresh_snapshot.py        # 可选：抓取最新数据并重建
 
 ### 6. 数据更新结果
 
-最近一次采集时间 **2026-12-29 14:30:06（北京时间）**：快照 **935 条**，28 个采集源（27 个活跃源）。`data/snapshot.json` 与 `data.js` 已同步重建为最新基线，线上最新快照持续发布在 `snapshot` 分支。
+最近一次采集时间 **2026-12-30 12:12:11（北京时间）**：快照 **1252 条**，40 个采集源（39 个活跃源，其中 Dental Asia / AO 骨整合学会暂时连接失败并保留上次成功数据）。`data/snapshot.json` 与 `data.js` 已同步重建为最新基线，线上最新快照持续发布在 `snapshot` 分支。
+
+**板块专属来源（保证每个板块有更新就会变化）**：材料产品 ← 厂商官网 + 新品发布检索；学术论文 ← Europe PMC 标题/摘要检索（80 条）+ 预印本（80 条）；专利技术 ← Google Patents 最新公开（氧化锆牙科 / 牙科陶瓷 / 中国专利，按公开日倒序）+ 专利新闻；企业动态 ← 好的牙 + 融资/并购/合作/财报检索；政策监管 ← 中华口腔医学会 + 政策检索；展会数据 ← 展会会议 / 口腔展会 / 市场报告检索；行业资讯 ← 国际媒体 RSS + 主题聚合。分类时按「展会报告 → 企业动态 → 材料新品 → 政策监管 → 行业资讯」优先级判断，并剔除「研究报告」等误判；专属检索还会校验标题关键词，避免把普通牙科新闻塞进材料/企业/展会板块。
 
 日期覆盖：全部条目均为具体某一天（YYYY-MM-DD），无「日期未标注」；来源页未标注发布日的条目（厂商产品目录页等）按首次收录日期展示并带「收录」小标签，后续抓到真实发布日会自动升级。
 
@@ -191,7 +193,7 @@ public/zh.js / public/sites.js  # 中文编译标题 / 191 个产业链站点库
 public/products.js  # 14 个品牌 / 30 款氧化锆竞品参数、短标签、品牌档案、8 类临床场景、7 篇技术洞察、术语表
 public/assets/      # 36 张主题配图（webp）
 data/snapshot.json  # 随代码打包的基线快照（部署时的兜底数据）
-collector.py        # 采集核心：28 源聚合、7 类自动分类
+collector.py        # 采集核心：40 源聚合、7 类自动分类
 app.py              # Vercel Flask 单入口：/api/feed、/api/update、/api/cron、/api/health（读取 snapshot 分支 + 内联实时采集）
 vercel.json         # 部署配置（app.py 入口、maxDuration 60、excludeFiles）
 vercel.pro.json     # Pro 计划：追加每 30 分钟 Cron
