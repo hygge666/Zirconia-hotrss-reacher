@@ -4,36 +4,38 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: pip install --quiet requests beautifulsoup4
-      - name: probe new sources
+      - name: full update test
         run: |
           python -u - <<'PY'
-          import sys, time
+          import sys, time, json, subprocess
+          from collections import Counter
           sys.path.insert(0, '.')
           import collector
-          names = ['Europe PMC · 论文', 'Europe PMC · 预印本',
-                   'Google Patents · 氧化锆牙科', 'Google Patents · 牙科陶瓷', 'Google Patents · 中国专利',
-                   'Google News · 厂商新品', 'Google News · 材料新品发布', 'Google News · 中文材料上新',
-                   'Google News · 国际企业动态', 'Google News · 企业融资与并购', 'Google News · 中文企业动态',
-                   'Google News · 展会与会议', 'Google News · 中文口腔展会', 'Google News · 市场报告',
-                   'Google News · 专利动态']
-          from concurrent.futures import ThreadPoolExecutor
-          def test(n):
-              t = time.time()
-              try:
-                  rows = list(collector.jobs[n]())
-                  return n, len(rows), round(time.time() - t, 1), '', [(r.get('date'), (r.get('title') or '')[:48]) for r in rows[:3]]
-              except Exception as e:
-                  return n, 0, round(time.time() - t, 1), type(e).__name__ + ': ' + str(e)[:140], []
-          with ThreadPoolExecutor(8) as pool:
-              for n, c, sec, err, sample in pool.map(test, names):
-                  print('SOURCE | %s | %d | %ss | %s' % (n, c, sec, err), flush=True)
-                  for s in sample:
-                      print('   ', s[0], s[1], flush=True)
+          subprocess.run(['git', 'fetch', '--depth=1', '--force', 'origin', 'snapshot:refs/remotes/origin/snapshot'], capture_output=True)
+          p = subprocess.run(['git', 'show', 'origin/snapshot:data/snapshot.json'], capture_output=True)
+          base = json.loads(p.stdout.decode('utf8')) if p.returncode == 0 and p.stdout.strip() else None
+          print('BASE', (base or {}).get('time'), len((base or {}).get('items', {})), flush=True)
+          t = time.time()
+          res = collector.update(force=True, max_age=0, base=base)
+          d = collector.read()
+          print('ELAPSED', round(time.time() - t, 1), flush=True)
+          print('RESULT', json.dumps(res, ensure_ascii=False), flush=True)
+          print('TOTAL', len(d['items']), 'SOURCES', len(d['sources']), flush=True)
+          for k, v in d['sources'].items():
+              if v.get('error') or v.get('count') == 0:
+                  print('SOURCE_ISSUE |', k, '|', v.get('count'), '|', str(v.get('error'))[:120], flush=True)
+          c = Counter(x.get('cat') for x in d['items'].values())
+          print('CATS', dict(sorted(c.items())), flush=True)
+          old = (base or {}).get('items', {})
+          new = [(u, x) for u, x in d['items'].items() if u not in old]
+          print('NEW', len(new), Counter(x.get('cat') for _, x in new), flush=True)
+          for cat in sorted(set(x.get('cat') for _, x in new)):
+              print('NEWCAT', cat, [(x.get('source'), (x.get('title') or '')[:36]) for _, x in new if x.get('cat') == cat][:4], flush=True)
           PY
