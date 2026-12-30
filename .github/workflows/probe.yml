@@ -1,0 +1,34 @@
+name: probe-live
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: probe live site
+        run: |
+          SITE=https://zirconia-hotrss-reacher.vercel.app
+          echo "== index"; curl -sS -m 30 "$SITE/" -o /tmp/index.html -w "HTTP %{http_code}\n"
+          grep -o 'app.js?v=[a-z0-9]*' /tmp/index.html || true
+          curl -sS -m 30 "$SITE/app.js?v=20261230a" -o /tmp/app.js -w "appjs HTTP %{http_code} size %{size_download}\n"
+          python3 -c "s=open('/tmp/app.js',encoding='utf8',errors='replace').read();print('NEW_JS', 'lastByCat' in s, 'ccNew' in s, '每 30 分钟' in s)"
+          echo "== health"; curl -sS -m 60 "$SITE/api/health?x=$RANDOM"; echo
+          echo "== feed"; curl -sS -m 60 "$SITE/api/feed?x=$RANDOM" -o /tmp/feed.json -w "HTTP %{http_code} time %{time_total}s\n"
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          d=json.load(open('/tmp/feed.json'))
+          c=Counter(x.get('cat') for x in d['items'].values())
+          print('FEED', d.get('time'), len(d['items']), len(d.get('sources',{})), dict(sorted(c.items())))
+          src=d.get('sources',{})
+          new={k:v.get('count') for k,v in src.items() if k in ('Europe PMC · 预印本','Google Patents · 氧化锆牙科','Google Patents · 牙科陶瓷','Google Patents · 中国专利','Google News · 材料新品发布','Google News · 企业融资与并购','Google News · 展会与会议','Google News · 市场报告')}
+          print('NEW_SOURCES', new)
+          PY
+          echo "== update manual"; curl -sS -m 90 "$SITE/api/update?manual=1&x=$RANDOM" -o /tmp/up.json -w "HTTP %{http_code} time %{time_total}s\n"
+          python3 - <<'PY'
+          import json
+          d=json.load(open('/tmp/up.json'))
+          d.pop('data',None)
+          print('UPDATE', json.dumps(d,ensure_ascii=False))
+          PY
