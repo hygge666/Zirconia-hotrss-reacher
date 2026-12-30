@@ -222,7 +222,7 @@ def gpatents(query, country=None, num=20):
     parts = ['q=' + quote(query), 'sort=new', 'num=%d' % num]
     if country:
         parts.append('country=' + country)
-    j = get('https://patents.google.com/xhr/query', url='&'.join(parts), exp='').json()
+    j = get('https://patents.google.com/xhr/query', **{'url': '&'.join(parts), 'exp': ''}).json()
     res = j.get('results') or {}
     for cluster in res.get('cluster') or []:
         for row in cluster.get('result') or []:
