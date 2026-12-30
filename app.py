@@ -107,7 +107,7 @@ def do_update(manual=False, deliver_data=True):
     checked = len([n for n in collector.jobs if n not in collector.NEVER])
     if age < max_age:
         payload = {'ok': True, 'recent': True, 'busy': False, 'added': 0, 'failed': [],
-                   'checked': checked, 'time': old_time, 'total': len(base.get('items', {})),
+                   'byCat': {}, 'checked': checked, 'time': old_time, 'total': len(base.get('items', {})),
                    'shared': collector.shared, 'mode': 'recent'}
         if deliver_data:
             payload['data'] = base
@@ -115,7 +115,7 @@ def do_update(manual=False, deliver_data=True):
     result = collector.update(force=True, max_age=0, base=base)
     if result.get('busy'):
         payload = {'ok': True, 'recent': True, 'busy': True, 'added': 0, 'failed': [],
-                   'checked': checked, 'time': old_time, 'total': len(base.get('items', {})),
+                   'byCat': {}, 'checked': checked, 'time': old_time, 'total': len(base.get('items', {})),
                    'shared': collector.shared, 'mode': 'busy'}
         if deliver_data:
             payload['data'] = base
@@ -124,6 +124,7 @@ def do_update(manual=False, deliver_data=True):
     payload = {
         'ok': True, 'recent': False, 'busy': False,
         'added': result.get('added', 0),
+        'byCat': result.get('byCat', {}),
         'failed': result.get('failed', []),
         'checked': result.get('total') or checked,
         'time': fresh.get('time', ''),
@@ -162,7 +163,7 @@ def update():
         except Exception:
             data = collector.snapshot()
         return json_response({
-            'ok': True, 'recent': True, 'busy': False, 'added': 0, 'failed': [],
+            'ok': True, 'recent': True, 'busy': False, 'added': 0, 'failed': [], 'byCat': {},
             'checked': len([n for n in collector.jobs if n not in collector.NEVER]),
             'time': data.get('time', ''), 'total': len(data.get('items', {})),
             'shared': collector.shared, 'mode': 'fallback',

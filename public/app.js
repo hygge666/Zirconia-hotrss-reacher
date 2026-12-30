@@ -27,7 +27,7 @@ const photo=[26,29,12,1,27,22];
 const heroPhotos=[6,7,8,16];
 let rows=[],src={},meta={},saved=new Set(JSON.parse(localStorage.saved||'[]')),cat=0,limit=12,slide=0,slides=[],
     zh=window.__ZH__||{},sites=window.__SITES__||[],view='feed',siteCat='全部',siteRegion='全部',lastLoad=0,online=false,
-    nextAt=Date.now()+CYCLE,busy=false,logs=[],lastAdded=0,
+    nextAt=Date.now()+CYCLE,busy=false,logs=[],lastAdded=0,lastByCat={},
     prodTier='全部',prodRegion='全部',prodBrand='全部',prodSort=0,compareIds=[],cmpTab='overview',scatterBrand='全部',
     coverStamp='',coverSig='';
 let lastData=null,mobLast=innerWidth<=820;
@@ -195,7 +195,7 @@ function hero(n){
 }
 function renderCatCards(){
   const ids=[1,4,5,6,7,2,3];
-  $('#catCards').innerHTML=ids.map(i=>`<button class="catCard c${i} ${cat===i?'on':''}" onclick="choose(${i})"><span class="ccIcon">${catIcon[i]}</span><span class="ccBody"><b>${names[i]}</b><small>${rows.filter(x=>x.cat===i).length} 条</small></span></button>`).join('');
+  $('#catCards').innerHTML=ids.map(i=>`<button class="catCard c${i} ${cat===i?'on':''}" onclick="choose(${i})"><span class="ccIcon">${catIcon[i]}</span><span class="ccBody"><b>${names[i]}</b><small>${rows.filter(x=>x.cat===i).length} 条${lastByCat[i]?` <em class="ccNew">+${lastByCat[i]}</em>`:''}</small></span></button>`).join('');
 }
 function draw(){
   let q=input.value.trim(),isHome=!q&&!cat;
@@ -452,10 +452,15 @@ async function refresh(manual){
       }
     }
   }catch(e){err=e&&e.message||'network'}
-  const added=ok?rows.filter(x=>!prev.has(x.url)).length:0;
+  const addedList=ok?rows.filter(x=>!prev.has(x.url)):[];
+  const added=addedList.length;
+  // 本次各板块新增条数（用于提示与板块卡片角标，确保每个板块的更新都可见）
+  const byCat={};addedList.forEach(x=>{byCat[x.cat]=(byCat[x.cat]||0)+1});
+  lastByCat=byCat;
+  const catText=Object.keys(byCat).sort((a,b)=>a-b).map(c=>`${names[c]||'资讯'} +${byCat[c]}`).join(' · ');
   const backend=result?.added??0;
   lastAdded=added;$('#uAdded').textContent=added;
-  if(ok){syncFail=false;nextAt=Date.now()+CYCLE}
+  if(ok){syncFail=false;nextAt=Date.now()+CYCLE;if(added)renderCatCards()}
   else if(ep.feed){syncFail=true;nextAt=Date.now()+20000}   // 接口异常：保留当前已渲染数据，20 秒后自动重试
   else nextAt=Date.now()+CYCLE;
   setBusy(false);
@@ -470,12 +475,13 @@ async function refresh(manual){
     const fail=(result?.failed||[]).length;
     const mode=result?.mode||'';
     pushLog(mode==='inline'
-      ? `实时采集 ${result?.checked||Object.keys(src).length} 个来源 · 快照 ${d.time?.slice(11,19)||'—'} · 新增 <b>${added}</b> 条`
-      : `快照 ${d.time?.slice(11,19)||'—'} · 刚刚已采集过 · 新增 <b>${added}</b> 条`);
-    const failTip=fail?`<br>${fail} 个来源采集失败，已保留上次成功数据`:'';
-    if(added>0)toast(`<b>✓ 更新完成</b><br>本次新增 <b>${added}</b> 条资讯${backend>added?`（服务端本轮采集 ${backend} 条）`:''}，共 ${rows.length} 条。新增条目已标 <b>NEW</b>。${failTip}`);
+      ? `实时采集 ${result?.checked||Object.keys(src).length} 个来源 · 快照 ${d.time?.slice(11,19)||'—'} · 新增 <b>${added}</b> 条${catText?`（${catText}）`:''}`
+      : `快照 ${d.time?.slice(11,19)||'—'} · 刚刚已采集过 · 新增 <b>${added}</b> 条${catText?`（${catText}）`:''}`);
+    const failTip=fail?`<br>${fail} 个来源采集失败，已保留上次成功数据`:'' ;
+    const catTip=catText?`<br>${catText}`:'';
+    if(added>0)toast(`<b>✓ 更新完成</b><br>本次新增 <b>${added}</b> 条资讯${backend>added?`（服务端本轮采集 ${backend} 条）`:''}，共 ${rows.length} 条。${catTip}新增条目已标 <b>NEW</b>。${failTip}`);
     else if(manual)toast(mode==='inline'
-      ? `<b>✓ 已是最新</b><br>刚刚实时检查了全部数据源，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`
+      ? `<b>✓ 已是最新</b><br>刚刚实时检查了全部 ${result?.checked||Object.keys(src).length} 个数据源，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`
       : `<b>✓ 已是最新</b><br>30 分钟内已自动采集，暂无新增条目。共 ${rows.length} 条，快照时间 ${d.time?.slice(11,19)||'—'}。${failTip}`);
   }else{
     pushLog('本地快照已检查（未配置线上接口）');
