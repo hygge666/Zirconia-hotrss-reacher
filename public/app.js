@@ -1,5 +1,7 @@
 /* 瓷研社前端 v5：file:// 双击可用（内置快照），HTTP 部署后自动切换为实时接口；
    8 类资讯导航 + 产业链站点目录 + 氧化锆竞品深度分析 + 热度动态封面 + 每 30 分钟自动更新 */
+/* 本地存储兜底：个别 WebView 在 file:// 源下禁用 localStorage，这里探测失败即降级为内存存储，避免脚本在首行中断 */
+const LS=(()=>{try{const k='__cy_probe__';localStorage.setItem(k,'1');localStorage.removeItem(k);return localStorage;}catch(e){const m=new Map();return{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>{m.set(k,String(v));},removeItem:k=>{m.delete(k);},clear:()=>{m.clear();},key:i=>{const a=[...m.keys()];return i<a.length?a[i]:null;},get length(){return m.size;}};}})();
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const icon=(path,fill='none')=>`<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="${fill}">${path}</svg>`;
 const mark=b=>icon('<path d="M5 4Q5 2 7 2H17Q19 2 19 4V22L12 17 5 22Z"/>',b?'currentColor':'none');
@@ -25,7 +27,7 @@ const weightDefs=[['strength','抗弯强度','长桥与咬合承力可靠性'],[
 const weights={strength:4,aesthetic:4,efficiency:3,coverage:4,openness:3};
 const photo=[26,29,12,1,27,22];
 const heroPhotos=[6,7,8,16];
-let rows=[],src={},meta={},saved=new Set(JSON.parse(localStorage.saved||'[]')),cat=0,limit=12,slide=0,slides=[],
+let rows=[],src={},meta={},saved=new Set((()=>{try{return JSON.parse(LS.getItem('saved')||'[]')||[];}catch(e){return [];}})()),cat=0,limit=12,slide=0,slides=[],
     zh=window.__ZH__||{},sites=window.__SITES__||[],view='feed',siteCat='全部',siteRegion='全部',lastLoad=0,online=false,
     nextAt=Date.now()+CYCLE,busy=false,logs=[],lastAdded=0,lastByCat={},
     prodTier='全部',prodRegion='全部',prodBrand='全部',prodSort=0,compareIds=[],cmpTab='overview',scatterBrand='全部',
@@ -45,9 +47,31 @@ function syncHints(){
 syncHints();
 
 /* ---------------- 接口地址 ---------------- */
+const IS_APP=/CiyansheApp/.test(navigator.userAgent);            // Android / iOS 原生壳内置标记
+const APP_API='https://hy666.cc.cd/api/feed'; // App 默认线上接口（自有域名）
+const APP_API_ALT='https://zirconia-hotrss-reacher.vercel.app/api/feed'; // 旧域名兜底
+/* App 兜底镜像：线上接口不可达时，经 CDN 直接读取 snapshot 分支的公开快照 */
+const APP_MIRRORS=[
+  'https://fastly.jsdelivr.net/gh/hygge666/Zirconia-hotrss-reacher@snapshot/data/snapshot.json',
+  'https://gcore.jsdelivr.net/gh/hygge666/Zirconia-hotrss-reacher@snapshot/data/snapshot.json',
+  'https://cdn.jsdelivr.net/gh/hygge666/Zirconia-hotrss-reacher@snapshot/data/snapshot.json',
+  'https://api.github.com/repos/hygge666/Zirconia-hotrss-reacher/contents/data/snapshot.json?ref=snapshot'
+];
 function apiBase(){
   if(location.protocol!=='file:') return 'api/feed';           // 部署态：同站接口
-  return localStorage.getItem('ciyan_api')||window.__LIVE_API__||''; // 双击态：可配置线上接口
+  return LS.getItem('ciyan_api')||window.__LIVE_API__||(IS_APP?APP_API:''); // 双击态：可配置线上接口；App 壳默认连线上
+}
+/* 解析镜像返回：CDN 为原始 JSON，GitHub Contents API 为 base64 包装 */
+async function mirrorJson(r){
+  const j=await r.json();
+  if(j&&j.items) return j;
+  if(j&&j.encoding==='base64'&&j.content){
+    const bin=atob(j.content.replace(/\s/g,''));const buf=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+    const d=JSON.parse(new TextDecoder('utf-8').decode(buf));
+    return d&&d.items?d:null;
+  }
+  return null;
 }
 function endpoints(){
   const b=apiBase();let u='';
@@ -60,7 +84,7 @@ function endpoints(){
   return {feed:b,update:u};
 }
 function settings(){
-  const cur=localStorage.getItem('ciyan_api')||window.__LIVE_API__||'';
+  const cur=LS.getItem('ciyan_api')||window.__LIVE_API__||'';
   show(`<h2>数据源设置</h2><div class="srcnote">当前：<b>${online?'实时接口（'+esc(apiBase()||'同站 /api/feed')+'）':'内置静态快照'}</b></div><p class="cfgTip">部署到 Vercel 后，把站点地址粘进来（例如 <code>https://xxx.vercel.app/api/feed</code> 或直接填 <code>https://xxx.vercel.app</code>），本机双击打开的 HTML 也会每 30 分钟联网更新。留空则恢复纯离线快照。</p><div class="cfgRow"><input id="cfgUrl" type="text" placeholder="https://your-project.vercel.app/api/feed" value="${esc(cur)}"><button onclick="saveCfg()">保存并立即刷新</button></div><p class="cfgTip">更新机制：页面每秒显示倒计时，到点自动调用 <code>/api/update</code> 触发服务端增量采集，再拉取 <code>/api/feed</code> 渲染；也可随时点「↻ 立即刷新」。服务端另有 GitHub Actions 每 30 分钟兜底。</p>`);
 }
 function saveCfg(){
@@ -68,8 +92,8 @@ function saveCfg(){
   if(v){
     if(!/^https?:\/\//i.test(v)) v='https://'+v;
     if(!/\/api\/feed$/.test(v)) v+='/api/feed';
-    localStorage.setItem('ciyan_api',v);
-  }else localStorage.removeItem('ciyan_api');
+    LS.setItem('ciyan_api',v);
+  }else LS.removeItem('ciyan_api');
   window.__LIVE_API__=v;
   $('dialog').close();
   refresh(true);
@@ -120,7 +144,7 @@ function renderCmpTabs(){
   $('#cmpTabs').innerHTML=cmpTabs.map(([id,label])=>`<button class="${cmpTab===id?'on':''}" onclick="cmpTabGo('${id}')">${label}</button>`).join('');
 }
 function keyword(t){closeMenu();view='feed';cat=0;input.value=t;limit=12;renderViews();draw();scrollTo(0,0)}
-function toggle(i){let u=rows[i].url;saved.has(u)?saved.delete(u):saved.add(u);localStorage.saved=JSON.stringify([...saved]);draw();renderMenu()}
+function toggle(i){let u=rows[i].url;saved.has(u)?saved.delete(u):saved.add(u);try{LS.setItem('saved',JSON.stringify([...saved]));}catch(e){}draw();renderMenu()}
 function img(x){return `assets/${x.photo?'h'+x.photo:(x.pic||photo[x.i%6])}.webp`}
 function isNew(x,d){return !!(x.first&&d&&d.time&&Math.abs((Date.parse(x.first)||0)-(Date.parse(d.time)||0))<CYCLE)}
 function isCN(r){return String(r||'').startsWith('中国')}
@@ -164,13 +188,13 @@ function heat(x,d){
 function buildCover(d){
   rows.forEach(x=>x.heat=heat(x,d));
   const day=new Date().toLocaleDateString('sv-SE');
-  let daily=null;try{daily=JSON.parse(localStorage.getItem('ciyan_daily_cover_v2_v2')||'null')}catch(e){}
+  let daily=null;try{daily=JSON.parse(LS.getItem('ciyan_daily_cover_v2_v2')||'null')}catch(e){}
   if(!daily||daily.day!==day||!rows.some(x=>x.url===daily.url)){
     const pool=[...rows].sort((a,b)=>b.heat-a.heat).slice(0,10);
     const seed=day.split('-').reduce((a,n)=>a+(+n),0);
     const pick=pool[seed%Math.max(1,Math.min(4,pool.length))];
     daily=pick?{day,url:pick.url,heat:pick.heat}:null;
-    if(daily)localStorage.setItem('ciyan_daily_cover_v2_v2',JSON.stringify(daily));
+    if(daily){try{LS.setItem('ciyan_daily_cover_v2_v2',JSON.stringify(daily));}catch(e){}}
   }
   const fresh=rows.filter(x=>x.isNew).sort((a,b)=>b.heat-a.heat);
   const byHeat=[...rows].sort((a,b)=>b.heat-a.heat);
@@ -219,7 +243,7 @@ function sources(){
   const groups={};
   Object.entries(src).forEach(([s,v])=>{let m=meta[s]||{},k=m.kind||'其他来源';(groups[k]=groups[k]||[]).push([s,v,m])});
   const groupHtml=Object.entries(groups).map(([k,list])=>`<h3 class="srcGroup">${esc(k)} <small>${list.length} 个</small></h3>`+list.map(([s,v,m])=>{const kept=rows.filter(x=>x.via===s).length;return `<div class="source"><a target="_blank" rel="noopener noreferrer" href="${esc(m.url||'#')}">${esc(s)}</a>${m.region?` <span class="srcTag">${esc(m.region)}</span>`:''} · ${v.error?`<span class="err">采集失败</span> · 保留 ${kept} 条`:(v.count?v.count+' 条':'<span class="ok">本期暂无新增</span>')}<small>上次成功：${stamp(v.success)} ${esc(v.error||'')}</small></div>`}).join('')).join('');
-  show(`<h2>数据来源与更新</h2><div class="srcnote">共 <b>${Object.keys(src).length}</b> 个采集源，每 30 分钟检查一次（厂商官网与公众号每日检查）。<b>官方新闻媒体</b>覆盖新华网、人民网、央广网、央视网、光明网、中国经济网、中国新闻网、中国网、中国政府网、中国日报、健康报、健康界、第一财经、每日经济新闻、界面新闻、证券时报、中国质量新闻网、消费日报、36氪、丁香园，以及中新网健康 RSS、中国质量报 RSS；<b>产业与厂商</b>包括好的牙、口腔文化网、中华口腔医学会、华南国际口腔展，以及玉汝成、贝施美（条目直达官方微信公众号原文）、山东沪鸽、爱尔创、黑格科技、德锆美瓷、国瓷材料、时代天使、爱迪特、铖联科技、康泰健、先临三维、联泰科技；并通过 360 资讯按发布时间聚合口腔医疗器械、数字化、氧化锆瓷块、牙科新材料、隐形正畸、集采、政策医保、注册、展会会议与专利新闻；国际源包括 Dental Tribune（全球/中国）、Dentistry UK、FDI、Frontiers（牙科医学/口腔健康）、MDPI Dentistry Journal、BDJ、Wiley 期刊与 Europe PMC；专利条目统一链接到 Espacenet 检索页（国内可访问），不再跳转 Google；来源无新内容时保留历史条目，异常时保留上次成功数据。当前为${online?'实时接口':'内置静态快照'}模式。</div><button class="action" onclick="this.closest('dialog').close();refresh(true)">↻　立即检查更新</button>${groupHtml}<div class="srcnote">另收录 <b>${sites.length}</b> 个口腔产业链站点（上游材料 / 中游渠道 / 下游诊所 / 媒体 / 学术期刊与数据库 / 监管展会，含重点上游材料企业的官网与官方微博入口），可在「产业链站点」页面直达；封面按热度评分随每 30 分钟采集自动更新。</div><p>热点按发布日期与主题匹配度排序，不代表阅读量。部分英文标题为中文编译，原文见详情。主题配图来自 Dental Tribune 和 Ivoclar，仅作示意。</p>`);
+  show(`<h2>数据来源与更新</h2><div class="srcnote">共 <b>${Object.keys(src).length}</b> 个采集源，每 30 分钟检查一次（厂商官网与公众号每日检查）。<b>官方新闻媒体</b>覆盖新华网、人民网、央广网、央视网、光明网、中国经济网、中国新闻网、中国网、中国政府网、中国日报、健康报、健康界、第一财经、每日经济新闻、界面新闻、证券时报、中国质量新闻网、消费日报、36氪、丁香园，以及中新网健康 RSS、中国质量报 RSS；<b>产业与厂商</b>包括好的牙、口腔文化网、中华口腔医学会，以及玉汝成、贝施美（条目直达官方微信公众号原文）、山东沪鸽、爱尔创、黑格科技、德锆美瓷、国瓷材料、时代天使、爱迪特、铖联科技、康泰健、先临三维、联泰科技；<b>展会数据</b>直连上海口腔展 DenTech、西部口腔展 CWD、深圳亚太口腔展 SDHE、华南国际口腔展、AEEDC Dubai 等展会官网，并通过 360 资讯聚合口腔展、学术会议、博览会、年会、峰会、行业报告与白皮书；<b>专利技术</b>由「专利文献库」精选牙科陶瓷 / 氧化锆 / 义齿修复中国专利（链接直达国家知识产权局「专利公布公告」epub.cnipa.gov.cn，国内免登录、手机可直接打开），并聚合 360 口腔 / 义齿 / 牙科 / 正畸专利资讯；360 资讯另按发布时间聚合口腔医疗器械、数字化、氧化锆瓷块、牙科新材料、隐形正畸、集采、政策医保、注册、3D打印、出海、护理与义齿加工；国际源包括 Dental Tribune（全球/中国）、Dentistry UK、FDI、Frontiers（牙科医学/口腔健康）、MDPI Dentistry Journal、MDPI JFB、BDJ、Wiley 期刊与 Europe PMC；全站链接均为国内可直接打开的地址，不含 Google News / Google Patents 等不可访问链接；来源无新内容时保留历史条目，异常时保留上次成功数据。当前为${online?'实时接口':'内置静态快照'}模式。</div><button class="action" onclick="this.closest('dialog').close();refresh(true)">↻　立即检查更新</button>${groupHtml}<div class="srcnote">另收录 <b>${sites.length}</b> 个口腔产业链站点（上游材料 / 中游渠道 / 下游诊所 / 媒体 / 学术期刊与数据库 / 监管展会，含重点上游材料企业的官网与官方微博入口），可在「产业链站点」页面直达；封面按热度评分随每 30 分钟采集自动更新。</div><p>热点按发布日期与主题匹配度排序，不代表阅读量。部分英文标题为中文编译，原文见详情。主题配图来自 Dental Tribune 和 Ivoclar，仅作示意。</p>`);
 }
 function renderSites(){
   const count=c=>c==='全部'?sites.length:sites.filter(s=>s.cat===c).length;
@@ -437,7 +461,7 @@ async function refresh(manual){
       // ① 先请求更新接口：快照新鲜时约 0.5 秒返回；过期时服务端会实时采集后再返回（约 4~20 秒）
       for(let i=0;i<2&&!ok;i++){
         try{
-          const u=await fetchT(ep.update+'?r='+Date.now().toString(36)+Math.random().toString(36).slice(2)+(manual?'&manual=1':''),i?24000:15000);
+          const u=await fetchT(ep.update+'?r='+Date.now().toString(36)+Math.random().toString(36).slice(2)+(manual?'&manual=1':''),i?(IS_APP?7000:24000):(IS_APP?4500:15000));
           if(u.ok){
             result=await u.json();
             d=result&&result.ok&&result.data&&result.data.items&&Object.keys(result.data.items).length?result.data:null;
@@ -448,10 +472,19 @@ async function refresh(manual){
       // ② 更新接口不可用时，回退到只读聚合接口（边缘缓存 15 秒，通常 0.3 秒返回最新快照）
       for(let i=0;i<2&&!ok;i++){
         try{
-          const r=await fetchT(ep.feed,10000);
+          const r=await fetchT(ep.feed,IS_APP?5000:10000);
           if(r.ok){d=await r.json();if(d&&d.items&&Object.keys(d.items).length){render(d,true);ok=true;break;}}
         }catch(e){err=e&&e.name==='AbortError'?'timeout':(e&&e.message||'network');}
         if(i===0)await sleep(1200);
+      }
+      // ③ App 壳兜底：接口不可达（如网络限制）时，依次尝试公开快照镜像，仍保持 30 分钟节奏自动更新
+      if(!ok&&IS_APP){
+        for(const m of APP_MIRRORS){
+          try{
+            const r=await fetchT(m+(m.includes('?')?'&':'?')+'t='+Date.now().toString(36),9000);
+            if(r.ok){const j=await mirrorJson(r);if(j&&Object.keys(j.items).length){d=j;render(d,true);ok=true;break;}}
+          }catch(e){}
+        }
       }
     }
   }catch(e){err=e&&e.message||'network'}

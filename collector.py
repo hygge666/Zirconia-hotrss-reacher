@@ -227,28 +227,64 @@ DENTAL_PAPER_RE = re.compile(
 
 
 def patent_url(code):
-    """专利公开链接：Espacenet 按公开号检索（国内可访问，替代被墙的 patents.google.com）。"""
-    code = (code or '').strip()
+    """专利公开链接：中国专利直达国家知识产权局「专利公布公告」详情页
+    （http://epub.cnipa.gov.cn/patent/公开号，官方、免登录、国内手机可直接打开）；
+    其他国家和地区专利回退到 Espacenet 检索页。全站不出现任何 Google 系链接。"""
+    code = re.sub(r'\s+', '', (code or '')).upper()
+    if re.fullmatch(r'CN\d{6,}[A-Z]\d?', code):
+        return 'http://epub.cnipa.gov.cn/patent/' + code
     return 'https://worldwide.espacenet.com/patent/search?q=pn%3D' + quote(code)
+
+
+# 国内无法访问的 Google 系域名（新闻聚合 / 专利检索 / 学术 / 静态资源等）
+_GOOGLE_HOST = re.compile(
+    r'(^|\.)google\.(com|cn|com\.hk|com\.tw|com\.sg|co\.jp|co\.uk|de|fr|ca|com\.au|it|es|nl|ru|com\.br|co\.in|co\.kr)$'
+    r'|(^|\.)(goo\.gl|googleusercontent\.com|gstatic\.com|googleapis\.com)$')
 
 
 def blocked_url(url):
     """国内无法访问的 Google 系链接（丢弃或改写，保证站内「查看原文」均可打开）。"""
-    host = (urlparse(url or '').netloc or '').lower()
-    return host == 'google.com' or host.endswith('.google.com') or host.endswith('.google.cn')
+    host = (urlparse(url or '').netloc or '').lower().split(':')[0]
+    return bool(host and _GOOGLE_HOST.search(host))
 
 
-def manual():
-    # 来源显示专利申请人（公司 / 高校 / 个人），与 Google Patents 时期展示口径一致
-    for code, date, title, src in [
-        ('CN121758168B', '2026-06-23', '氧化锆复合粉体及其制备方法、氧化锆陶瓷和牙科修复体', '北京大学口腔医学院'),
-        ('CN121270238A', '2026-01-06', '一种无胶型多层渐变氧化锆瓷块的制备工艺', '湖南泽尔顿新材料有限公司'),
-        ('CN117731432B', '2026-10-27', '一种实现烧结一致性的高性能梯度义齿的制备方法', '哈尔滨工业大学（深圳）'),
-        ('CN112047733B', '2021-09-24', '一种义齿用仿生玻璃陶瓷复合材料及其制备方法', ''),
-    ]:
-        yield item(3, title, patent_url(code),
-                   src or '中国专利 · 手工精选', date,
-                   '公开号 ' + code, code=code)
+# 牙科陶瓷 / 氧化锆 / 义齿修复领域近期中国专利精选：公开号、公开日、名称、申请人
+# 链接由 patent_url() 生成，直接指向国家知识产权局「专利公布公告」详情页（epub.cnipa.gov.cn）
+PATENT_LIB = [
+    ('CN123341626A', '2026-12-25', '一种牙科修复体邻面接触指示用可涂布着色剂及其涂布装置', '王立家'),
+    ('CN123341623A', '2026-12-25', '一种具有渐变复合工作端的牙科粘结剂清理抛光用陶瓷车针', '上海惠而顺精密工具股份有限公司'),
+    ('CN123329492A', '2026-12-22', '一种牙齿粉生产用氧化锆粉末制备方法', '山东盛太锆业资源有限公司'),
+    ('CN123309024A', '2026-12-18', '一种用于氧化锆瓷块的复合成型方法及氧化锆瓷块', '深圳市翔通光电技术有限公司'),
+    ('CN123257172A', '2026-12-11', '一种硼铝硅基纳米微晶齿科饰面瓷粉及其制备方法与应用', '爱迪特（秦皇岛）科技股份有限公司'),
+    ('CN123249967A', '2026-12-11', '一种抑制晶粒异常长大的陶瓷牙烧结制备方法及应用', '肯朗(苏州)技术有限公司'),
+    ('CN123244494A', '2026-12-08', '齿科修复体设计方法', '先临三维科技股份有限公司'),
+    ('CN123233155A', '2026-12-08', '一种光固化纳米氧化锆陶瓷及其制备方法', '深圳玉汝成口腔材料有限公司'),
+    ('CN123233154A', '2026-12-08', '一种牙科氧化锆复合粉体、烧结体及其制备方法', '山东国瓷功能材料股份有限公司'),
+    ('CN123193204A', '2026-12-01', '一种高强高塑钛锆合金的短流程制备方法', '中科锐金(山东)钛业科技有限公司'),
+    ('CN122963078B', '2026-12-01', '五轴牙科铣床双模式分层补偿校准方法及五轴牙科铣床', '数智德派科技(深圳)有限公司'),
+    ('CN123151688A', '2026-11-24', '一种氧化锆组合物、预烧体、齿科修复体及制备方法', '湖南清皓普众科技有限公司'),
+    ('CN123131150A', '2026-11-20', '氧化锆层叠体及其制备方法、牙科用产品', '辽宁爱尔创生物材料有限公司'),
+    ('CN123127090A', '2026-11-20', '一种分层结构树脂盘及其制备方法应用', '爱迪特（秦皇岛）科技股份有限公司'),
+    ('CN123127089A', '2026-11-20', '一种易注射、抗溃散、抗氧化的硅酸钙基牙科糊剂材料及其制备方法和应用', '常州大学'),
+    ('CN123114107A', '2026-11-17', '牙科炉温度控制方法、设备、介质及产品', '爱迪特（秦皇岛）科技股份有限公司'),
+    ('CN123101407A', '2026-11-17', '一种具有抗染色性能的树脂预成冠及其制备方法', '重庆豪迟义齿制作有限公司'),
+    ('CN123093056A', '2026-11-13', '料库的空间自动分配与管理方法、装置、设备及存储介质', '深圳市翔通光电技术有限公司'),
+    ('CN123059195A', '2026-11-10', '着色剂和透明度调节剂一体化的牙科用种植体比色液组合物', '谛美克思(重庆)口腔技术有限公司'),
+    ('CN123043371A', '2026-11-06', '一种钛钼锆预合金粉末及其制备方法、齿科修复体及其制备方法', '南京铖联激光科技有限公司'),
+    ('CN123026378A', '2026-11-03', '一种用于齿科修复的纳米增韧复合玻璃粉及其制备方法', '江苏秋正新材料科技有限公司'),
+    ('CN117731432B', '2026-10-27', '一种实现烧结一致性的高性能梯度义齿的制备方法', '哈尔滨工业大学（深圳）'),
+    ('CN122878128A', '2026-10-09', '一种基于碳界面修饰转化法制备氧化锆纳米线强韧氧化锆生物陶瓷材料的方法与应用', '西安医学院'),
+    ('CN122828174A', '2026-09-29', '一种氮化硅义齿基托及其制备方法与牙科修复材料', '中材高新氮化物陶瓷有限公司'),
+    ('CN121758168B', '2026-06-23', '氧化锆复合粉体及其制备方法、氧化锆陶瓷和牙科修复体', '北京大学口腔医学院'),
+    ('CN121270238A', '2026-01-06', '一种无胶型多层渐变氧化锆瓷块的制备工艺', '湖南泽尔顿新材料有限公司'),
+]
+
+
+def patent_library():
+    """专利文献库 · 牙科陶瓷专利：精选近期中国专利，链接直达国知局公布公告详情页。"""
+    for code, date, title, applicant in PATENT_LIB:
+        yield item(3, title, patent_url(code), applicant or '中国专利 · 精选',
+                   date, '公开号 %s；申请人：%s' % (code, applicant or '—'), code=code)
 
 
 # ---------------------------------------------------------------- 媒体 / 产品
@@ -432,7 +468,9 @@ _CJK_SPACE = re.compile(r'(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff，。、：�
 SO_SPAM_TITLE = re.compile(
     r'怎么选|哪家|排行榜|排名|价格表|多少钱|攻略|推荐|品牌故事|参考[:：]?|口碑|地址|电话|预约|'
     r'优惠|福利|套餐|费用|融资净偿还|融资买入|融资余额|获融资|中标公告|采购合同|招标|'
-    r'医院怎么样|门诊部|口腔医院哪|看牙|种植牙多少钱|矫正多少钱')
+    r'医院怎么样|门诊部|口腔医院哪|看牙|种植牙多少钱|矫正多少钱|'
+    r'的专利技术是什么|专利技术是什么类型|丰胸|隆鼻|整形|美白牙|种植牙价格|牙套价格|'
+    r'股价|涨停|跌停|基金|持股|主力资金|龙虎榜|收盘|涨幅|跌幅|融资净买入|访企拓岗|校园招聘')
 SO_SPAM_HOST = ('henan.china.com', 'hea.china.com', '3g.china.com', 'act.china.com',
                 'bendibao.com', '360kuai.com')
 # 政府网站上的行政审批 / 备案类公示（噪声）
@@ -850,8 +888,9 @@ def upcera_news():
     return [item(classify(t, 5), t, u, '爱尔创', '') for t, u in cards]
 
 
-def wp_posts(api, name, per_page=20, only=None, default=4):
-    """WordPress REST API 文章列表（沪鸽等上游厂商官网），比 RSS 获取更全且日期精确到日。"""
+def wp_posts(api, name, per_page=20, only=None, default=4, cat=None):
+    """WordPress REST API 文章列表（沪鸽等上游厂商官网 / 上海口腔展、西部口腔展等展会官网），
+    比 RSS 获取更全且日期精确到日；cat 为 None 时按标题智能归类。"""
     data = get(api, per_page=per_page, _fields='date,link,title').json()
     items = data if isinstance(data, list) else []
     for p in items:
@@ -863,7 +902,39 @@ def wp_posts(api, name, per_page=20, only=None, default=4):
             continue
         date = norm_date((p.get('date') or '')[:10])
         mat = re.search(r'材料|瓷块|粘接|水门汀|树脂牙|氧化锆|全瓷|贴面|义齿|树脂|修复', title)
-        yield item(classify(title, 1 if mat else default), title, link, name, date)
+        yield item(cat if cat is not None else classify(title, 1 if mat else default),
+                   title, link, name, date)
+
+
+def wp_json(api, name, cat, limit=20, default=7):
+    """WordPress 展会官网文章（上海口腔展 / 西部口腔展 / AEEDC）：cat 传 None 时按标题归类，否则强制板块。"""
+    data = get(api, per_page=limit, _fields='date,link,title').json()
+    for p in (data if isinstance(data, list) else [])[:limit]:
+        title = clean_text((p.get('title') or {}).get('rendered') or '')
+        link = (p.get('link') or '').strip()
+        date = norm_date((p.get('date') or '')[:10])
+        if len(title) < 8 or not date or not link.startswith(('http://', 'https://')) or blocked_url(link):
+            continue
+        yield item(classify(title, default) if cat is None else cat, title, link, name, date)
+
+
+def szdental_news():
+    """深圳亚太口腔医学高新技术博览会（SDHE 深圳国际口腔展）官网「展会资讯」列表。"""
+    base = 'http://www.szdental.com.cn/'
+    soup = BeautifulSoup(get(base).content, 'html.parser')
+    out, seen = [], set()
+    for li in soup.select('ul.index_news li'):
+        a, span = li.find('a', href=True), li.find('span')
+        if not a or not span:
+            continue
+        url = urljoin(base, (a.get('href') or '').strip())
+        title = _CJK_SPACE.sub('', clean_text(a.get_text(' ', strip=True)))
+        date = norm_date(clean_text(span.get_text(' ', strip=True)))
+        if len(title) < 8 or not date or url in seen:
+            continue
+        seen.add(url)
+        out.append(item(7, title, url, '深圳亚太口腔展', date))
+    return out[:15]
 
 
 def chamlion_news():
@@ -982,6 +1053,7 @@ jobs = {
     # 学术论文 / 预印本 / 国际期刊 RSS
     'Europe PMC · 论文': lambda: epmc(),
     'Europe PMC · 预印本': lambda: epmc(preprints=True),
+    '专利文献库 · 牙科陶瓷专利': patent_library,
     'Frontiers · 牙科医学': lambda: rss('https://www.frontiersin.org/journals/dental-medicine/rss',
                                      'Frontiers in Dental Medicine', cat=2, with_info=True,
                                      limit=30, only=DENTAL_PAPER_RE),
@@ -994,10 +1066,20 @@ jobs = {
     'J Clin Periodontol · Wiley RSS': lambda: rss(
         'https://onlinelibrary.wiley.com/feed/1600051X/most-recent', 'Journal of Clinical Periodontology',
         cat=2, with_info=True, limit=12, only=DENTAL_PAPER_RE),
+    'MDPI JFB · 牙科材料': lambda: rss(
+        'https://www.mdpi.com/rss/journal/jfb', 'J Funct Biomater (MDPI)',
+        cat=2, with_info=True, limit=40, only=DENTAL_PAPER_RE),
     # 展会与政策：官方展会 / 学会站点
     'FDI · 口腔新闻': lambda: rss('https://www.fdiworlddental.org/rss.xml', 'FDI World Dental Federation',
                                 cat=6, with_info=True),
     '华南国际口腔展 · 新闻': dsc_news,
+    '上海口腔展 DenTech · 展会资讯': lambda: wp_json(
+        'https://www.dentech.com.cn/wp-json/wp/v2/posts', '上海口腔展 DenTech', None, limit=20, default=4),
+    '西部口腔展 CWD · 展会资讯': lambda: wp_json(
+        'https://www.wcise.com/wp-json/wp/v2/posts', '西部口腔展 CWD', 7, limit=20),
+    '深圳亚太口腔展 SDHE · 展会资讯': szdental_news,
+    'AEEDC Dubai · 展会新闻': lambda: wp_json(
+        'https://aeedc.com/wp-json/wp/v2/posts', 'AEEDC Dubai', 7, limit=15),
     # 中文产业媒体 / 学会
     '好的牙 · 产业资讯': goodnews,
     '口腔文化网 · RSS': lambda: rss('http://www.zgkqwh.com/?feed=rss2', '口腔文化网', with_info=True),
@@ -1032,15 +1114,28 @@ jobs = {
     '360资讯 · 口腔医保': lambda: so360('口腔 医保', 6, INDUSTRY),
     '360资讯 · 口腔注册': lambda: so360('口腔 医疗器械 注册', 6, INDUSTRY),
     '360资讯 · 口腔集采': lambda: so360('口腔 集采', 6, INDUSTRY),
-    '360资讯 · 口腔展': lambda: so360('口腔展', 7, EXPO_NEWS_RE),
+    '360资讯 · 口腔展': lambda: so360('口腔展', 7, EXPO_NEWS_RE, limit=15),
+    '360资讯 · 2027口腔展': lambda: so360('2027 口腔展', 7, EXPO_NEWS_RE, limit=15),
     '360资讯 · 口腔学术会议': lambda: so360('口腔 学术会议', 7, EXPO_NEWS_RE),
     '360资讯 · 口腔博览会': lambda: so360('口腔 博览会', 7, EXPO_NEWS_RE),
     '360资讯 · 口腔年会': lambda: so360('口腔 年会', 7, EXPO_NEWS_RE),
     '360资讯 · 口腔峰会': lambda: so360('口腔 峰会', 7, EXPO_NEWS_RE),
+    '360资讯 · 口腔行业报告': lambda: so360('口腔 行业报告', 7, EXPO_NEWS_RE,
+                                     must=(INDUSTRY,), limit=12),
+    '360资讯 · 口腔白皮书': lambda: so360('口腔 白皮书', 7, EXPO_NEWS_RE,
+                                     must=(INDUSTRY,), limit=12),
     '360资讯 · 口腔专利': lambda: so360('口腔 专利', 3, PATENT_NEWS_RE,
-                                     must=(PATENT_NEWS_RE, DENTAL_RE)),
+                                     must=(PATENT_NEWS_RE, DENTAL_RE), limit=20),
     '360资讯 · 义齿专利': lambda: so360('义齿 专利', 3, PATENT_NEWS_RE,
-                                     must=(PATENT_NEWS_RE, DENTAL_RE)),
+                                     must=(PATENT_NEWS_RE, DENTAL_RE), limit=15),
+    '360资讯 · 牙科专利': lambda: so360('牙科 专利', 3, PATENT_NEWS_RE,
+                                     must=(PATENT_NEWS_RE, DENTAL_RE), limit=20),
+    '360资讯 · 正畸专利': lambda: so360('正畸 专利', 3, PATENT_NEWS_RE,
+                                     must=(PATENT_NEWS_RE, DENTAL_RE), limit=15),
+    '360资讯 · 口腔3D打印': lambda: so360('口腔 3D打印', 4, INDUSTRY),
+    '360资讯 · 口腔出海': lambda: so360('口腔 医疗器械 出海', 4, INDUSTRY),
+    '360资讯 · 口腔护理': lambda: so360('口腔护理 市场', 4, INDUSTRY),
+    '360资讯 · 义齿加工': lambda: so360('义齿 加工', 4, INDUSTRY),
     # 官方新闻媒体：人民网/央视网走官方站内检索，其余权威媒体按域名逐个检索（链接直达原文）
     '官方媒体 · 人民网': people_search,
     '官方媒体 · 央视网': cctv_search,
@@ -1086,6 +1181,18 @@ SOURCE_META = {
                      'url': 'https://www.fdiworlddental.org/latest-news'},
     '华南国际口腔展 · 新闻': {'cat': 7, 'region': '中国', 'kind': '展会官网',
                          'url': 'https://www.dentalsouthchina.com/'},
+    '上海口腔展 DenTech · 展会资讯': {'cat': 7, 'region': '中国', 'kind': '展会官网',
+                              'url': 'https://www.dentech.com.cn/'},
+    '西部口腔展 CWD · 展会资讯': {'cat': 7, 'region': '中国', 'kind': '展会官网',
+                            'url': 'https://www.wcise.com/'},
+    '深圳亚太口腔展 SDHE · 展会资讯': {'cat': 7, 'region': '中国', 'kind': '展会官网',
+                              'url': 'http://www.szdental.com.cn/'},
+    'AEEDC Dubai · 展会新闻': {'cat': 7, 'region': '国际', 'kind': '展会官网',
+                            'url': 'https://aeedc.com/news/'},
+    '专利文献库 · 牙科陶瓷专利': {'cat': 3, 'region': '中国', 'kind': '专利检索',
+                           'url': 'http://epub.cnipa.gov.cn/'},
+    'MDPI JFB · 牙科材料': {'cat': 2, 'region': '国际', 'kind': '学术期刊',
+                        'url': 'https://www.mdpi.com/journal/jfb'},
     '好的牙 · 产业资讯': {'cat': 5, 'region': '中国', 'kind': '深度新媒体', 'url': 'https://www.dentalgoodnews.cn/'},
     '口腔文化网 · RSS': {'cat': 4, 'region': '中国', 'kind': '综合门户', 'url': 'http://www.zgkqwh.com/'},
     '中华口腔医学会 · RSS': {'cat': 6, 'region': '中国', 'kind': '学术组织', 'url': 'https://www.cndent.com/'},
@@ -1136,9 +1243,11 @@ for _n in list(jobs):
         _c = (1 if any(k in _n for k in ('瓷块', '新材料')) else
               5 if any(k in _n for k in ('收购', '并购', '上市公司')) else
               6 if any(k in _n for k in ('政策', '医保', '注册', '集采')) else
-              7 if any(k in _n for k in ('展', '会议', '博览会', '报告', '年会', '峰会')) else
+              7 if any(k in _n for k in ('展', '会议', '博览会', '报告', '年会', '峰会', '白皮书', '市场规模', '市场')) else
               3 if '专利' in _n else 4)
         SOURCE_META[_n] = {'cat': _c, 'region': '中国', 'kind': '资讯聚合', 'url': 'https://news.so.com/'}
+    elif _n not in SOURCE_META:
+        SOURCE_META[_n] = {'cat': 4, 'region': '中国', 'kind': '其他来源', 'url': ''}
 
 # 每日检查一次的源（其余均每 30 分钟检查）
 DAILY = {'爱迪特 · 产品目录', '国瓷材料 · 公司新闻', '时代天使 · 企业新闻',
@@ -1149,7 +1258,13 @@ NEVER = set()  # 手工精选已并入专利文献库
 # 允许「本期暂无口腔相关新内容」的源：不视为采集失败，保留历史条目即可
 OPTIONAL = {n for n in jobs if n.startswith('官方媒体 ·') or n in (
     '光明网卫生 · 口腔', '新华网健康 · 口腔', '健康报 · 口腔',
-    '消费日报 · 口腔', '中国新闻网 · 健康RSS', '中国质量报 · RSS', '36氪 · 创投资讯', '丁香园 · 口腔医学')}
+    '消费日报 · 口腔', '中国新闻网 · 健康RSS', '中国质量报 · RSS', '36氪 · 创投资讯', '丁香园 · 口腔医学',
+    # 展会 / 报告 / 专利类：单期无新内容属正常（历史条目保留）
+    '上海口腔展 DenTech · 展会资讯', '西部口腔展 CWD · 展会资讯', '深圳亚太口腔展 SDHE · 展会资讯',
+    'AEEDC Dubai · 展会新闻',
+    '360资讯 · 2027口腔展', '360资讯 · 口腔行业报告', '360资讯 · 口腔白皮书',
+    '360资讯 · 牙科专利', '360资讯 · 正畸专利',
+    '360资讯 · 口腔出海', '360资讯 · 口腔护理', '360资讯 · 义齿加工')}
 
 
 def run(name):
@@ -1234,9 +1349,18 @@ def merge(old, names):
     global _known_dates
     t = now()
     _official_group_cache.clear()
-    data = {'items': old['items'].copy(), 'sources': old['sources'].copy(), 'time': t}
+    # 只保留「当前仍启用的来源」且链接可访问（非 Google 系）的历史条目：
+    # 旧版本遗留的 Google News / Google Patents 链接与已下线来源（如 Europe PMC 年代分桶）不再残留；
+    # 360 聚合源按现行去噪规则再过滤一次，清掉早期混入的营销稿 / 行情稿。
+    def stale(u, v):
+        via = v.get('via') or ''
+        if not u.startswith(('http://', 'https://')) or blocked_url(u) or via not in jobs:
+            return True
+        return via.startswith('360资讯') and bool(SO_SPAM_TITLE.search(v.get('title') or ''))
+    kept = {u: v for u, v in old['items'].items() if not stale(u, v)}
+    data = {'items': kept, 'sources': {k: v for k, v in old['sources'].items() if k in jobs}, 'time': t}
     # 仅把「真实发布日期」视为已知，收录日（dateEst）不参与，便于下轮继续补抓真实日期
-    _known_dates = {u: v['date'] for u, v in old['items'].items()
+    _known_dates = {u: v['date'] for u, v in kept.items()
                     if v.get('date') and not v.get('dateEst')}
     failed = []
     # 同一来源下标题相同的条目（如新华网 / 光明网在主站与地方频道重复发布）只保留一条

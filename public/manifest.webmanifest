@@ -1,0 +1,20 @@
+{
+  "name": "瓷研社 · 口腔产业链与牙科陶瓷资讯",
+  "short_name": "瓷研社",
+  "description": "义齿氧化锆、全瓷修复与口腔产业链资讯聚合：官方媒体、学术论文、专利、材料新品、企业动态、政策监管、展会数据，每 30 分钟自动更新。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#f6f7fb",
+  "theme_color": "#ffffff",
+  "categories": ["news", "medical", "business", "reference"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
