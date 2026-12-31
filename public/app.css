@@ -395,3 +395,5 @@ footer .uptime:before{content:'';width:7px;height:7px;border-radius:50%;backgrou
 
 /* 板块卡片：本次更新新增角标 */
 .catCard .ccNew{font-style:normal;margin-left:4px;padding:0 5px;border-radius:999px;background:#e7f8f1;color:#0f9a72;font-weight:700;font-size:10px;vertical-align:1px}
+
+.ok{color:#0f9a72;font-weight:bold}

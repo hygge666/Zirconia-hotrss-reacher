@@ -6,7 +6,7 @@
     python scripts/backfill_dates.py --all      # 全部来源重新采集一次（等同 refresh_snapshot）
 
 设计：好的牙详情页的「发表时间」是真实发布日期；抓取成功后写回
-data/snapshot.json 与 data.js，之后每 5 分钟采集会直接复用，不再重复请求详情页。
+data/snapshot.json 与 data.js，之后每 30 分钟采集会直接复用，不再重复请求详情页。
 仍无法取得真实发布日的条目（如厂商产品目录页）保留 dateEst 收录日标记。
 """
 import json
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
 import collector  # noqa: E402
 
-HEAD = ("/* 可选：取消下行注释并填入已部署站点的接口地址，即可让本地 HTML 也每 5 分钟联网刷新\n"
+HEAD = ("/* 可选：取消下行注释并填入已部署站点的接口地址，即可让本地 HTML 也每 30 分钟联网刷新\n"
         "   window.__LIVE_API__='https://your-project.vercel.app/api/feed';\n"
         "*/\n")
 

@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>(
 const icon=(path,fill='none')=>`<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="${fill}">${path}</svg>`;
 const mark=b=>icon('<path d="M5 4Q5 2 7 2H17Q19 2 19 4V22L12 17 5 22Z"/>',b?'currentColor':'none');
 const CYCLE=1800000; // 每 30 分钟
-const SITE_START=new Date('2026-12-28T14:30:00+08:00').getTime(); // 建站时间：2026-12-28 14:30（北京时间）
+const SITE_START=new Date('2026-12-01T14:30:00+08:00').getTime(); // 建站时间：2026-12-01 14:30（北京时间）
 const SAVED=99;
 const names=['首页','材料产品','学术论文','专利技术','行业资讯','企业动态','政策监管','展会数据'];
 const catName=c=>c===SAVED?'我的收藏':(names[c]||'资讯');
@@ -138,6 +138,8 @@ function dateDetail(x){
   if(!d)return '日期待核';
   return (x?.date&&!x?.dateEst)?d:`${d}（来源页未标注发布日，按首次收录日期展示）`;
 }
+/* 「最新发布」排序：有真实发布日的条目优先按日期倒序，仅有收录日的条目排在其后，避免占位日期挤占最新位置 */
+function byPub(a,b){return ((b.dateEst?0:1)-(a.dateEst?0:1))||(b.date||'').localeCompare(a.date||'')||(b.first||'').localeCompare(a.first||'')}
 
 /* ---------------- 动态封面：随 30 分钟采集重建 + 每日热度主推 ---------------- */
 const HOT_TOPIC=[
@@ -149,25 +151,26 @@ const HOT_TOPIC=[
 function heat(x,d){
   const t=Date.parse(x.date)||0,nowT=Date.now();
   const age=t?Math.max(0,(nowT-t)/86400000):30;
-  const recency=Math.max(0,38*Math.exp(-age/5));
-  const fresh=x.isNew?30:0;
+  const est=!!x.dateEst;
+  const recency=est?0:Math.max(0,38*Math.exp(-age/5));
+  const fresh=!est&&x.isNew?30:0;
   const firstAge=x.first?Math.max(0,(nowT-(Date.parse(x.first)||nowT))/86400000):30;
   const collected=Math.max(0,10*Math.exp(-firstAge/2));
   const topic=HOT_TOPIC.reduce((a,[re,w])=>a+(re.test(x.text)?w:0),0);
   const catW={1:14,4:12,5:14,6:12,7:10,2:8,3:5}[x.cat]||7;
-  const srcW=/好的牙|口腔文化网|中华口腔医学会|Dental Tribune|Dental Asia|爱迪特|沪鸽/.test(x.source||'')?4:0;
+  const srcW=/好的牙|口腔文化网|中华口腔医学会|Dental Tribune|Frontiers|FDI|华南国际口腔展|玉汝成|贝施美|爱尔创|黑格|德锆|国瓷|时代天使|爱迪特|沪鸽|铖联|康泰健|先临|联泰|泽尔顿|中材|惠而顺|盛太|MDPI|BDJ|新华网|人民网|央广网|央视网|光明网|健康报|健康界|第一财经|每日经济新闻|界面新闻|证券时报|中国经济网|中国质量|中国新闻网|中国网|中国政府网|中国日报|36氪|丁香园|消费日报/.test(x.source||'')?4:0;
   return Math.round(recency+fresh+collected+Math.min(topic,30)+catW+srcW);
 }
 function buildCover(d){
   rows.forEach(x=>x.heat=heat(x,d));
   const day=new Date().toLocaleDateString('sv-SE');
-  let daily=null;try{daily=JSON.parse(localStorage.getItem('ciyan_daily_cover')||'null')}catch(e){}
+  let daily=null;try{daily=JSON.parse(localStorage.getItem('ciyan_daily_cover_v2_v2')||'null')}catch(e){}
   if(!daily||daily.day!==day||!rows.some(x=>x.url===daily.url)){
     const pool=[...rows].sort((a,b)=>b.heat-a.heat).slice(0,10);
     const seed=day.split('-').reduce((a,n)=>a+(+n),0);
     const pick=pool[seed%Math.max(1,Math.min(4,pool.length))];
     daily=pick?{day,url:pick.url,heat:pick.heat}:null;
-    if(daily)localStorage.setItem('ciyan_daily_cover',JSON.stringify(daily));
+    if(daily)localStorage.setItem('ciyan_daily_cover_v2_v2',JSON.stringify(daily));
   }
   const fresh=rows.filter(x=>x.isNew).sort((a,b)=>b.heat-a.heat);
   const byHeat=[...rows].sort((a,b)=>b.heat-a.heat);
@@ -201,7 +204,7 @@ function draw(){
   let q=input.value.trim(),isHome=!q&&!cat;
   $('.columns').style.display=(view==='feed'&&isHome)?'':'none';
   let items=rows.filter(x=>(!cat||(cat===SAVED?saved.has(x.url):cat===x.cat))&&(!q||x.text.includes(q.toLowerCase())||dict[q]?.test?.(x.text)));
-  let o=$('#order').selectedIndex;items.sort((a,b)=>o===2?b.score-a.score:(o?(b.first||'').localeCompare(a.first||''):0)||(b.date||'').localeCompare(a.date||'')||(b.first||'').localeCompare(a.first||''));
+  let o=$('#order').selectedIndex;items.sort((a,b)=>o===2?b.score-a.score:(o?(b.first||'').localeCompare(a.first||''):byPub(a,b)));
   $('#heading').textContent=q?`搜索结果 · ${items.length} 条`:cat?catName(cat):'最新资讯';
   $('#chips').innerHTML=cat===SAVED?'':[0,4,1,5,6,7,2,3].map(i=>`<button class="${cat===i?'on':''}" onclick="cat=${i};limit=12;draw()">${i?names[i]:'全部'}</button>`).join('');
   $('#list').innerHTML=items.slice(0,limit).map(x=>`<div class="row"><img alt="主题配图" src="${img(x)}"><button class="body" onclick="detail(${x.i})"><span class="type c${x.cat}">${catName(x.cat)}</span>${x.isNew?'<span class="newTag">NEW</span>':''}<strong class="truncate">${esc(x.head)}</strong><div class="meta">${esc(x.source)}　·　${dateLabel(x)}</div></button><button class="save ${saved.has(x.url)?'on':''}" aria-label="收藏" onclick="toggle(${x.i})">${mark(saved.has(x.url))}</button></div>`).join('')+(items.length>limit?'<button id="more" onclick="limit+=12;draw()">加载更多 ↓</button>':items.length?'':`<p>${cat===SAVED?'还没有匹配的收藏，点击资讯右侧的书签即可收藏。':'未找到匹配的资讯，请更换关键词。'}</p>`);
@@ -210,13 +213,13 @@ function show(html){$('#content').innerHTML=html;$('dialog').showModal();$('dial
 function stamp(s){return s?s.slice(0,19).replace('T',' '):'暂无'}
 function detail(i){
   let x=rows[i];if(!x)return;
-  show(`<span class="type c${x.cat}">${catName(x.cat)}</span>${x.isNew?'<span class="newTag">NEW</span>':''}<h2>${esc(x.head)}</h2>${x.title===x.head?'':`<p>${esc(x.title)}</p>`}${x.info?`<p class="abstract">${esc(x.info)}</p>`:''}<b>${esc(x.source)}</b><p>${x.code?`${x.cat===3?'专利号':x.code.startsWith('10.')?'DOI':'PMID'}：${esc(x.code)}<br>`:''}来源日期：${dateDetail(x)}<br>收录渠道：${esc(x.via)}<br>首次收录：${stamp(x.first)}<br>${(x.via||'').includes('手工')?'录入':'最近采集'}时间：${stamp(x.checked)}（北京时间）</p><a class="action" target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看原文 ↗</a> ${(x.code||'').startsWith('10.')?`<a target="_blank" rel="noopener" href="https://doi.org/${esc(x.code)}">　DOI ↗</a>`:''}`);
+  show(`<span class="type c${x.cat}">${catName(x.cat)}</span>${x.isNew?'<span class="newTag">NEW</span>':''}<h2>${esc(x.head)}</h2>${x.title===x.head?'':`<p>${esc(x.title)}</p>`}${x.info?`<p class="abstract">${esc(x.info)}</p>`:''}<b>${esc(x.source)}</b>${(x.via||'').startsWith('官方媒体')?' <span class="srcTag">官方媒体</span>':''}${/mp\.weixin\.qq\.com/.test(x.url||'')?' <span class="srcTag">微信公众号</span>':''}<p>${x.code?`${x.cat===3?'专利号':x.code.startsWith('10.')?'DOI':'PMID'}：${esc(x.code)}<br>`:''}来源日期：${dateDetail(x)}<br>收录渠道：${esc(x.via)}<br>首次收录：${stamp(x.first)}<br>${(x.via||'').includes('手工')?'录入':'最近采集'}时间：${stamp(x.checked)}（北京时间）</p><a class="action" target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看原文 ↗</a> ${(x.code||'').startsWith('10.')?`<a target="_blank" rel="noopener" href="https://doi.org/${esc(x.code)}">　DOI ↗</a>`:''}`);
 }
 function sources(){
   const groups={};
   Object.entries(src).forEach(([s,v])=>{let m=meta[s]||{},k=m.kind||'其他来源';(groups[k]=groups[k]||[]).push([s,v,m])});
-  const groupHtml=Object.entries(groups).map(([k,list])=>`<h3 class="srcGroup">${esc(k)} <small>${list.length} 个</small></h3>`+list.map(([s,v,m])=>`<div class="source"><a target="_blank" rel="noopener noreferrer" href="${esc(m.url||'#')}">${esc(s)}</a>${m.region?` <span class="srcTag">${esc(m.region)}</span>`:''} · ${v.error?'<span class="err">采集失败</span>':v.count+' 条'}<small>上次成功：${stamp(v.success)} ${esc(v.error||'')}</small></div>`).join('')).join('');
-  show(`<h2>数据来源与更新</h2><div class="srcnote">共 <b>${Object.keys(src).length}</b> 个采集源，每 30 分钟检查一次（厂商目录及历史专利每日检查）。中文产业源包括好的牙、口腔文化网、中华口腔医学会、山东沪鸽；国际源包括 Dental Tribune、Dental Asia、AO 骨整合学会等；来源异常时保留上次成功数据。当前为${online?'实时接口':'内置静态快照'}模式。</div><button class="action" onclick="this.closest('dialog').close();refresh(true)">↻　立即检查更新</button>${groupHtml}<div class="srcnote">另收录 <b>${sites.length}</b> 个口腔产业链站点（上游材料 / 中游渠道 / 下游诊所 / 媒体 / 学术期刊与数据库 / 监管展会），可在「产业链站点」页面直达；封面按热度评分随每 30 分钟采集自动更新。</div><p>热点按发布日期与主题匹配度排序，不代表阅读量。部分英文标题为中文编译，原文见详情。主题配图来自 Dental Tribune 和 Ivoclar，仅作示意。</p>`);
+  const groupHtml=Object.entries(groups).map(([k,list])=>`<h3 class="srcGroup">${esc(k)} <small>${list.length} 个</small></h3>`+list.map(([s,v,m])=>{const kept=rows.filter(x=>x.via===s).length;return `<div class="source"><a target="_blank" rel="noopener noreferrer" href="${esc(m.url||'#')}">${esc(s)}</a>${m.region?` <span class="srcTag">${esc(m.region)}</span>`:''} · ${v.error?`<span class="err">采集失败</span> · 保留 ${kept} 条`:(v.count?v.count+' 条':'<span class="ok">本期暂无新增</span>')}<small>上次成功：${stamp(v.success)} ${esc(v.error||'')}</small></div>`}).join('')).join('');
+  show(`<h2>数据来源与更新</h2><div class="srcnote">共 <b>${Object.keys(src).length}</b> 个采集源，每 30 分钟检查一次（厂商官网与公众号每日检查）。<b>官方新闻媒体</b>覆盖新华网、人民网、央广网、央视网、光明网、中国经济网、中国新闻网、中国网、中国政府网、中国日报、健康报、健康界、第一财经、每日经济新闻、界面新闻、证券时报、中国质量新闻网、消费日报、36氪、丁香园，以及中新网健康 RSS、中国质量报 RSS；<b>产业与厂商</b>包括好的牙、口腔文化网、中华口腔医学会、华南国际口腔展，以及玉汝成、贝施美（条目直达官方微信公众号原文）、山东沪鸽、爱尔创、黑格科技、德锆美瓷、国瓷材料、时代天使、爱迪特、铖联科技、康泰健、先临三维、联泰科技；并通过 360 资讯按发布时间聚合口腔医疗器械、数字化、氧化锆瓷块、牙科新材料、隐形正畸、集采、政策医保、注册、展会会议与专利新闻；国际源包括 Dental Tribune（全球/中国）、Dentistry UK、FDI、Frontiers（牙科医学/口腔健康）、MDPI Dentistry Journal、BDJ、Wiley 期刊与 Europe PMC；专利条目统一链接到 Espacenet 检索页（国内可访问），不再跳转 Google；来源无新内容时保留历史条目，异常时保留上次成功数据。当前为${online?'实时接口':'内置静态快照'}模式。</div><button class="action" onclick="this.closest('dialog').close();refresh(true)">↻　立即检查更新</button>${groupHtml}<div class="srcnote">另收录 <b>${sites.length}</b> 个口腔产业链站点（上游材料 / 中游渠道 / 下游诊所 / 媒体 / 学术期刊与数据库 / 监管展会，含重点上游材料企业的官网与官方微博入口），可在「产业链站点」页面直达；封面按热度评分随每 30 分钟采集自动更新。</div><p>热点按发布日期与主题匹配度排序，不代表阅读量。部分英文标题为中文编译，原文见详情。主题配图来自 Dental Tribune 和 Ivoclar，仅作示意。</p>`);
 }
 function renderSites(){
   const count=c=>c==='全部'?sites.length:sites.filter(s=>s.cat===c).length;
@@ -413,7 +416,7 @@ function render(d,isOnline){
   $('#tags').innerHTML=Object.keys(dict).map(t=>`<button onclick="keyword('${t}')">${t}</button>`).join('');
   const kindCount={};Object.entries(src).forEach(([k,v])=>{let kind=(meta[k]||{}).kind||'其他来源';kindCount[kind]=kindCount[kind]||{src:0,items:0};kindCount[kind].src++;kindCount[kind].items+=v.count||0});
   $('#summary').innerHTML=Object.entries(kindCount).sort((a,b)=>b[1].items-a[1].items).slice(0,8).map(([k,v])=>`<div class="source line">${esc(k)}<small>${v.items} 条 · ${v.src} 源</small></div>`).join('');
-  for(const [sel,c] of [['#brief',4],['#company',5],['#policy',6],['#products',1]])$(sel).querySelector('div').innerHTML=rows.filter(x=>x.cat===c).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.first||'').localeCompare(a.first||'')).slice(0,5).map(x=>`<button class="m" onclick="detail(${x.i})">${esc(x.head)}${x.isNew?' <span class="newTag">NEW</span>':''}<small>${esc(x.source)}　·　${dateLabel(x)}</small></button>`).join('')||'<p>暂无内容</p>';
+  for(const [sel,c] of [['#brief',4],['#company',5],['#policy',6],['#products',1]])$(sel).querySelector('div').innerHTML=rows.filter(x=>x.cat===c).sort(byPub).slice(0,5).map(x=>`<button class="m" onclick="detail(${x.i})">${esc(x.head)}${x.isNew?' <span class="newTag">NEW</span>':''}<small>${esc(x.source)}　·　${dateLabel(x)}</small></button>`).join('')||'<p>暂无内容</p>';
   renderCatCards();renderViews();draw();
 }
 
@@ -494,7 +497,7 @@ function tick(){
   if(!busy)$('#uCountdown').textContent=fmt(left);
   if(left<=0&&!busy)refresh(false);
 }
-/* 页脚：本站已稳定运行时长（从 2026-12-28 14:30 建站起算） */
+/* 页脚：本站已稳定运行时长（从 2026-12-01 14:30 建站起算） */
 function uptimeText(){
   let s=Math.max(0,Math.floor((Date.now()-SITE_START)/1000));
   const d=Math.floor(s/86400);s-=d*86400;
